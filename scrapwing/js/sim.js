@@ -444,6 +444,40 @@ function makeSky(seed, world, islands, far, thermals) {
   return { birds, balloons };
 }
 
+/* ---------- the long haul ---------- */
+
+// One permanent map with no targets, only distance. Balloons and warm air are strung out ahead,
+// further and further apart, so a good pilot can hop from one to the next.
+export const HAUL = { world: 0, seed: 20261230, throws: 5, push: 6 }; // every fresh thread comes with a push
+let haulMap = null;
+export function makeHaul() {
+  if (haulMap) return haulMap;
+  const rng = rngFrom(HAUL.seed), birds = [], balloons = [], thermals = [], far = farIslands(HAUL.world); let d = 62, a = 0, gap = 40;
+  const at = (dist, ang) => [Math.sin(ang) * dist, -Math.cos(ang) * dist], clear = (x, z) => far.every(I => Math.hypot(I.x - x, I.z - z) > I.R * 0.8);
+  // Blue balloons are the way: each one is a fresh thread. At first the next is always in reach. Later the
+  // thread runs out before you get there, so you have to be lined up when it snaps.
+  for (let i = 0; d < 4200; i++) {
+    for (let k = 0; k < 30; k++) { const na = Math.max(-0.42, Math.min(0.42, a + (rng() - 0.5) * 2 * Math.min(26, 10 + i * 0.7) / d)), [x, z] = at(d, na); if (!clear(x, z)) { a += (rng() - 0.5) * 0.2; continue; } balloons.push({ x, z, y: 18 + rng() * Math.min(12, 3 + i * 0.5), ph: rng() * 6, kind: 'thread' }); a = na; break; }
+    if (i % 3 === 1) { const [x, z] = at(d + gap * 0.5, a + (rng() < 0.5 ? -1 : 1) * 15 / d); if (clear(x, z)) balloons.push({ x, z, y: 21 + rng() * 6, ph: rng() * 6, kind: i % 2 ? 'lift' : 'boost' }); }
+    d += gap; gap = Math.min(150, gap + 2.6);
+  }
+  for (let t = 260, i = 0; t < 3600; t += 340, i++) { const [x, z] = at(t, (rng() - 0.5) * 70 / t); thermals.push({ x, z, r: 16, up: 5.5 }); for (let k = 0; k < 2; k++) birds.push({ x, z, y: 18 + k * 8, R: 8 + k * 3, sp: 0.5, ph: k * 2.6 + i }); }
+  const winds = Array.from({ length: THROWS }, (_, i) => { const b = (i * 2.4) % 6.283, sp = 1.2 + (i % 3) * 0.7; return { x: Math.sin(b) * sp, z: -Math.cos(b) * sp, speed: sp, angle: b }; });
+  return (haulMap = { seed: HAUL.seed, world: HAUL.world, classic: false, haul: true, islands: [], winds, thermals, far, sky: { birds, balloons }, key: 'haul', slip: 1, swirl: 0, grav: 1, boost: 1, mood: 0 });
+}
+
+/* ---------- today's challenge ---------- */
+
+export const DAILY_KINDS = ['score', 'far', 'aim'];
+// dayCount is the number of days since 1970, so everyone gets the same one on the same date.
+export function dailyFor(dayCount, seed) {
+  const kind = DAILY_KINDS[(dayCount + 1) % 3], world = dayCount % WORLDS.length, rng = rngFrom(dayCount * 131 + 7), one = l => l[Math.floor(rng() * l.length)], kit = (a, b, c) => ({ nose: a, wings: b, tail: c });
+  if (kind === 'score') return { kind, seed, world, throws: THROWS };
+  if (kind === 'far') return { kind, seed, world, throws: 5, build: kit(one(['foil', 'can', 'balsa', 'carbon']), one(['feather', 'silk', 'paper', 'balloon', 'carbon', 'balsa']), one(['can', 'rubber', 'feather', 'balloon', 'silk'])) };
+  const c = makeCourse(seed, world), isl = c.islands.find(I => ['bowl', 'mill', 'arch', 'mesa', 'whale', 'gap'].includes(I.type)) || c.islands[1];
+  return { kind, seed, world, throws: 5, isl: isl.i, build: kit(one(['gum', 'cardboard', 'bubble', 'feather']), one(['balsa', 'feather', 'foil', 'bubble', 'leaf']), one(['balsa', 'feather', 'bubble', 'toast', 'foil'])) };
+}
+
 // The wind a glider feels, which in some worlds swings round during the flight.
 export function windAt(course, i, age) {
   const w = course.winds[i]; if (!course.swirl) return w; const a = w.angle + course.swirl * age; return { x: Math.sin(a) * w.speed, z: -Math.cos(a) * w.speed, speed: w.speed, angle: a };
@@ -517,7 +551,7 @@ export function step(s, input, dt) {
     if (s.mark === undefined || Math.hypot(s.x - s.mx, s.y - s.my, s.z - s.mz) > 0.7) { s.mx = s.x; s.my = s.y; s.mz = s.z; s.mark = s.age; }
     else if (s.age - s.mark > 1.1) finish(s, ground(s.course, s.x, s.z, s.t).h <= 0);
   }
-  if (s.age > 120 && s.phase !== 'rest') finish(s, s.y < 0.5);
+  if (s.age > (s.course.haul ? 400 : 120) && s.phase !== 'rest') finish(s, s.y < 0.5);
 }
 
 // Birds and balloons
@@ -534,7 +568,7 @@ function meet(s) {
     s.hits = { ...s.hits, ['p' + i]: 1 }; s.pops++;
     if (b.kind === 'boost') s.v += 15;
     else if (b.kind === 'lift') { s.v += 7; s.gamma = Math.max(s.gamma, 0.62); s.diving = false; }
-    else if (b.kind === 'thread') { s.threadLeft = s.onThread ? s.threadLeft + NEW_THREAD : NEW_THREAD; s.threadMax = Math.max(s.threadLeft, NEW_THREAD); s.onThread = true; s.diving = false; }
+    else if (b.kind === 'thread') { s.threadLeft = s.onThread ? s.threadLeft + NEW_THREAD : NEW_THREAD; s.threadMax = Math.max(s.threadLeft, NEW_THREAD); s.onThread = true; s.diving = false; if (s.course.haul) { s.v += HAUL.push; s.gamma = Math.max(s.gamma, 0.12); } }
     else s.bonus += STAR_BONUS;
     s.events.push({ type: 'pop', kind: b.kind, i });
   }

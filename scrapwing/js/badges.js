@@ -8,7 +8,7 @@ export const blankStats = () => ({ dist: 0, flights: 0, swims: 0, birds: 0, pops
 // value(s) reads from {stats, rec, levels, peaks, reached}; tiers are [how much, what it's called]
 export const LADDERS = [
   { id: 'km', name: 'Total distance', icon: 'wing', unit: 'km', value: s => s.stats.dist / 1000, tiers: [[1, 'Off the ground'], [10, 'Round the block'], [100, 'Edge of space'], [1000, 'Road trip'], [10000, 'Jet lag'], [40075, 'Around the world'], [384400, 'To the Moon'], [1000000, 'Million-kilometre club']] },
-  { id: 'far', name: 'One flight', icon: 'far', unit: 'm', value: s => s.rec.far, tiers: [[100, 'Baby bird'], [250, 'Airborne'], [500, 'Long hauler'], [750, 'Out of sight'], [1000, 'First kilometre'], [1250, 'Off the map'], [1500, 'Gone fishing']] },
+  { id: 'far', name: 'One flight', icon: 'far', unit: 'm', value: s => Math.max(s.rec.far, s.rec.haul || 0), tiers: [[100, 'Baby bird'], [250, 'Airborne'], [500, 'Long hauler'], [750, 'Out of sight'], [1000, 'First kilometre'], [1250, 'Off the map'], [1500, 'Gone fishing'], [2000, 'Over the horizon'], [3000, 'Does it ever land?']] },
   { id: 'career', name: 'Career points', icon: 'star', unit: 'points', value: s => s.rec.career, tiers: [[100, 'Pocket money'], [1000, 'Four figures'], [10000, 'Serious scrap'], [50000, 'Scrap baron'], [100000, 'Junk tycoon'], [1000000, 'Scrap millionaire']] },
   { id: 'round', name: 'One round', icon: 'cup', unit: 'points', value: s => s.rec.points, tiers: [[100, 'Warm-up'], [250, 'Tidy round'], [400, 'Island hopper'], [500, 'Half a grand'], [600, 'Master of junk'], [700, 'Nearly perfect'], [800, 'Perfect round']] },
   { id: 'bulls', name: 'Red centres', icon: 'target', unit: 'hits', value: s => s.rec.bulls, tiers: [[1, 'Bullseye'], [10, 'Good eye'], [50, 'Sharpshooter'], [100, 'Hundred club'], [500, 'Laser eyes'], [1000, 'Never misses']] },
@@ -49,6 +49,7 @@ export const FEATS = [
   { id: 'tour', name: 'World tour', icon: 'island', how: 'Land on dry ground in all eight worlds.', test: (f, s) => count(s.stats.lands) >= WORLDS.length },
   { id: 'owl', name: 'Night owl', icon: 'moon', how: 'Fly between midnight and four in the morning.', test: f => f.hour < 4 },
   { id: 'early', name: 'Early bird', icon: 'bird', how: 'Fly between five and seven in the morning.', test: f => f.hour >= 5 && f.hour < 7 },
+  { id: 'chain', name: 'On a string', icon: 'balloon', how: 'Pop ten balloons in one flight. Long Haul is the place for it.', test: f => f.pops >= 10 },
   { id: 'zero', name: 'Perfectly awful', icon: 'drop', how: 'Finish a round with no points at all.', test: f => !f.level && f.left === 0 && f.roundPoints === 0 },
 ];
 export const TOTAL = LADDERS.reduce((n, l) => n + l.tiers.length, 0) + FEATS.length;

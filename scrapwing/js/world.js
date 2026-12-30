@@ -806,6 +806,16 @@ export function createWorld(renderer) {
     m.castShadow = key !== 'tuft'; m.receiveShadow = true; m.computeBoundingSphere(); group.add(m);
   }
 
+  /* Distance markers for the Long Haul: a line of buoys and a sign every 250 m, and your own gold line. */
+  const signs = {}, buoyGeo = new THREE.ConeGeometry(1.1, 3.6, 10), LANE = 0.36; let bestLine = null;
+  const sign = (text, back, ink) => signs[text + back] ??= (() => { const e = document.createElement('canvas'); e.width = 512; e.height = 160; const x = e.getContext('2d'); x.fillStyle = back; x.beginPath(); x.roundRect(8, 8, 496, 144, 40); x.fill(); x.fillStyle = ink; x.font = '96px Knewave, "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 256, 86, 460); const t = new THREE.CanvasTexture(e); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }); })();
+  function line(d, text, colors, back, ink) {
+    const g = new THREE.Group(), n = Math.min(41, Math.round((d * LANE * 2) / 22) | 1), m = new THREE.InstancedMesh(buoyGeo.clone(), new THREE.MeshStandardMaterial({ roughness: 0.5 }), n), o = new THREE.Object3D(), k = new THREE.Color();
+    for (let i = 0; i < n; i++) { const a = ((i / (n - 1)) * 2 - 1) * LANE; o.position.set(Math.sin(a) * d, 1.2, -Math.cos(a) * d); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, k.set(colors[i % colors.length])); } m.frustumCulled = false; g.add(m);
+    for (const a of d > 600 ? [-0.2, 0, 0.2] : [0]) { const q = new THREE.Sprite(sign(text, back, ink)); q.scale.set(23, 7.2, 1); q.position.set(Math.sin(a) * d, 9, -Math.cos(a) * d); g.add(q); }
+    return g;
+  }
+
   function setCourse(c) {
     course = c;
     if (group) { scene.remove(group); group.traverse(o => { if (o.geometry && !Object.values(plants).some(p => Object.values(p).includes(o.geometry))) o.geometry.dispose(); }); }
@@ -832,6 +842,7 @@ export function createWorld(renderer) {
       }
     };
 
+    bestLine = null; if (c.haul) for (let d = 250; d <= 4000; d += 250) group.add(line(d, `${d.toLocaleString()} m`, ['#ef3e2c', '#fff9ec'], d % 1000 ? '#fff9ec' : '#ef3e2c', d % 1000 ? '#0b3344' : '#ffffff'));
     const flush = () => { for (const k in put) { scatter(k, put[k]); put[k] = []; } };
     const land = (key, h, R, place, rings) => { const m = new THREE.Mesh(landGeometry(h, R, place, rings, key === 'gap' ? 220 : 128), landMat(key, world)); m.receiveShadow = m.castShadow = true; group.add(m); };
     const same = (x, z) => [x, z];
@@ -956,6 +967,7 @@ export function createWorld(renderer) {
     },
     claim(k, mine) { const f = flags.find(q => q.I.far === k); if (f) f.cloth.material.color.set(mine ? '#ffd23f' : '#ef3e2c'); },
     setWind(w) { U.uGust.value.set(w.x, w.z).multiplyScalar(0.22); streaks.u.uWind.value.set(w.x, 0, w.z); },
+    bestAt(d) { if (bestLine) { group.remove(bestLine); bestLine.children[0].geometry.dispose(); } bestLine = null; if (course.haul && d > 60) group.add(bestLine = line(d, 'Your best', ['#ffd23f'], '#ffd23f', '#0b3344')); },
     streaks(o) { streaks.u.uO.value = o; },
     blob(x, z, r, a) { sea.u.uBlob.value.set(x, z, r, a); },
   };

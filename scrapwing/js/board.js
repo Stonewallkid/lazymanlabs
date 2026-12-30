@@ -7,9 +7,10 @@ import { MATERIALS } from './sim.js';
 
 // `field` holds the all-time record, `today` the same thing for the current day only.
 export const BOARDS = [
-  { id: 'course', name: 'Daily course', today: 'day', unit: '', blurb: 'Best round on today’s course. Same islands and wind for everyone.' },
+  { id: 'course', name: 'Challenge', today: 'tChal', unit: '', blurb: '' }, // main.js fills in what today's challenge is
+  { id: 'haul', name: 'Long Haul', field: 'haul', today: 'tHaul', unit: ' m', blurb: 'Longest flight on the Long Haul map. It’s the same map for everyone, every day.' },
   { id: 'points', name: 'Points', field: 'points', today: 'tPoints', unit: '', blurb: 'Highest score in one round.' },
-  { id: 'far', name: 'Distance', field: 'far', today: 'tFar', build: ['farBuild', 'tFarBuild'], unit: ' m', blurb: 'Longest single flight, wet or dry.' },
+  { id: 'far', name: 'Distance', field: 'far', today: 'tFar', build: ['farBuild', 'tFarBuild'], unit: ' m', blurb: 'Longest single flight, wet or dry, anywhere but Long Haul.' },
   { id: 'bulls', name: 'Bullseyes', field: 'bulls', today: 'tBulls', unit: '', blurb: 'Red centres hit.' },
   { id: 'stars', name: 'Stars', field: 'stars', today: 'tStars', unit: '', blurb: 'Stars won in the levels.' },
   { id: 'total', name: 'Total km', field: 'total', scale: 1000, unit: ' km', blurb: 'Every flight added together.' },
@@ -19,7 +20,7 @@ export const BOARDS = [
 export const boardsFor = period => BOARDS.filter(b => b[period === 'today' ? 'today' : 'field']);
 export const fieldOf = (b, period) => b[period === 'today' ? 'today' : 'field'];
 export const buildOf = (b, period, d) => { const f = b.build?.[period === 'today' ? 1 : 0]; return f && Array.isArray(d[f]) ? buildName(d[f]) : ''; };
-const num = v => (Number.isFinite(v) && v > 0 && v < 1e7 ? Math.round(v) : 0);
+const num = v => (Number.isFinite(v) && v > 0 && v < 1e13 ? Math.round(v) : 0);
 export const buildName = b => [...new Set(b.filter(m => Object.hasOwn(MATERIALS, m)).map(m => MATERIALS[m].name))].join(', ');
 export const cleanNick = t => String(t ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
 
