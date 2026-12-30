@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scrapwing</title>
+<meta name="claude:search" content="Scrapwing is a 3D arcade skill game for phones. Build a tiny glider from junk, fire it from a slingshot, steer until its thread snaps, then time one dive onto a coloured target. Eight worlds from tropics to moon, 80 levels with stars, 12 animal and robot pilots, unlockable materials and trails, leaderboards, a daily course, pass-the-phone play and challenge codes. Like a paper plane or toss game.">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1668c9">
+<meta name="description" content="Build a glider out of junk. Fling it. Steer until the thread snaps. Then hope.">
+<meta property="og:title" content="Scrapwing">
+<meta property="og:description" content="Build a glider out of junk. Fling it. Steer until the thread snaps. Then hope.">
+<meta property="og:image" content="https://lazymanlabs.com/scrapwing/share.jpg">
+<meta property="og:url" content="https://lazymanlabs.com/scrapwing/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="./style.css?v=b651f0a6">
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js?v=e2b5ee6b","./js/audio.js":"./js/audio.js?v=6775808d","./js/board.js":"./js/board.js?v=53b0bf5e","./js/glider.js":"./js/glider.js?v=44106c1d","./js/legends.js":"./js/legends.js?v=6c039947","./js/levels.js":"./js/levels.js?v=8e1b68e5","./js/look.js":"./js/look.js?v=456a9ea7","./js/main.js":"./js/main.js?v=e490bf4c","./js/pilots.js":"./js/pilots.js?v=9ef8e521","./js/sim.js":"./js/sim.js?v=d21789f9","./js/world.js":"./js/world.js?v=df76bc74","./lib/three.module.min.js":"./lib/three.module.min.js?v=e2b5ee6b","./lib/three.core.min.js":"./lib/three.core.min.js?v=61ba0df0","three/addons/postprocessing/EffectComposer.js":"./lib/addons/postprocessing/EffectComposer.js?v=4b8c855f","three/addons/shaders/CopyShader.js":"./lib/addons/shaders/CopyShader.js?v=a33057d5","three/addons/postprocessing/ShaderPass.js":"./lib/addons/postprocessing/ShaderPass.js?v=e2500a59","three/addons/postprocessing/Pass.js":"./lib/addons/postprocessing/Pass.js?v=444b409c","three/addons/postprocessing/MaskPass.js":"./lib/addons/postprocessing/MaskPass.js?v=7cd08eee","three/addons/postprocessing/RenderPass.js":"./lib/addons/postprocessing/RenderPass.js?v=fd91229a","three/addons/postprocessing/UnrealBloomPass.js":"./lib/addons/postprocessing/UnrealBloomPass.js?v=d9274295","three/addons/shaders/LuminosityHighPassShader.js":"./lib/addons/shaders/LuminosityHighPassShader.js?v=5044f780","three/addons/postprocessing/OutputPass.js":"./lib/addons/postprocessing/OutputPass.js?v=f5b81c96","three/addons/shaders/OutputShader.js":"./lib/addons/shaders/OutputShader.js?v=353479f7","three/addons/utils/BufferGeometryUtils.js":"./lib/addons/utils/BufferGeometryUtils.js?v=fda7e946","./lib/addons/postprocessing/EffectComposer.js":"./lib/addons/postprocessing/EffectComposer.js?v=4b8c855f","./lib/addons/shaders/CopyShader.js":"./lib/addons/shaders/CopyShader.js?v=a33057d5","./lib/addons/postprocessing/ShaderPass.js":"./lib/addons/postprocessing/ShaderPass.js?v=e2500a59","./lib/addons/postprocessing/Pass.js":"./lib/addons/postprocessing/Pass.js?v=444b409c","./lib/addons/postprocessing/MaskPass.js":"./lib/addons/postprocessing/MaskPass.js?v=7cd08eee","./lib/addons/postprocessing/RenderPass.js":"./lib/addons/postprocessing/RenderPass.js?v=fd91229a","./lib/addons/postprocessing/UnrealBloomPass.js":"./lib/addons/postprocessing/UnrealBloomPass.js?v=d9274295","./lib/addons/shaders/LuminosityHighPassShader.js":"./lib/addons/shaders/LuminosityHighPassShader.js?v=5044f780","./lib/addons/postprocessing/OutputPass.js":"./lib/addons/postprocessing/OutputPass.js?v=f5b81c96","./lib/addons/shaders/OutputShader.js":"./lib/addons/shaders/OutputShader.js?v=353479f7","./lib/addons/utils/BufferGeometryUtils.js":"./lib/addons/utils/BufferGeometryUtils.js?v=fda7e946"}}</script>
+<script>self.SCRAPWING_API="";self.SCRAPWING_SITE="https://lazymanlabs.com/scrapwing/"</script>
+</head>
+<body data-screen="load">
+<canvas id="view" aria-label="Game view"></canvas>
+<div id="shade"></div>
+<div id="labels" aria-hidden="true"></div>
+
+<header id="hud">
+  <div class="score"><b id="total">0</b><span id="who"></span><div id="pips"></div><div id="dist"><b id="dnow">0 m</b><span id="dbest"></span></div></div>
+  <div class="right">
+    <canvas id="map" width="208" height="208" aria-label="Course map"></canvas>
+    <div id="wind"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2l7 9h-4.4v11H9.4V11H5z" fill="currentColor"/></svg><span id="windtxt"></span></div>
+  </div>
+</header>
+<button id="menu" aria-label="Menu"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+
+<p id="hint" role="status"></p>
+<p id="shout" aria-live="polite"></p>
+<div id="stick"><i></i></div>
+
+<section id="title">
+  <div class="top"><h1>Scrapwing</h1><p>Build a glider out of junk. Fling it. Steer until the thread snaps. Then hope.</p></div>
+  <div class="acts">
+    <button id="resume" class="big" hidden>Carry on your round</button>
+    <button id="daily" class="big">Play today’s course</button>
+    <p id="dailynote"></p>
+    <div class="row"><button id="levels">Levels</button><button id="fresh">Free play</button></div>
+    <div class="row"><button id="locker">Locker</button><button id="boards">Boards</button><button id="friends">Friends</button></div>
+    <button id="track"><span id="tracktext"></span><s><i id="trackbar"></i></s></button>
+  </div>
+</section>
+
+<section id="shop" class="sheet">
+  <h2 id="gname"></h2>
+  <p id="goal" hidden></p>
+  <div id="slots" role="tablist"></div>
+  <div id="mats"></div>
+  <div id="legends" hidden></div>
+  <p id="note"></p>
+  <div id="bars"></div>
+  <button id="toaim" class="big">To the slingshot</button>
+</section>
+
+<div id="aimbar"><button id="rebuild">Rebuild glider</button><button id="looks">Change pilot</button></div>
+
+<div id="flight">
+  <div id="spool"><span>Thread</span><div><i></i></div></div>
+  <button id="act"></button>
+</div>
+
+<section id="result" class="card"><h2 id="rhead"></h2><span id="rchip" hidden></span><p id="rtext"></p><p id="rnews"></p><div class="row"><button id="rbuild">Rebuild</button><button id="rnext" class="big"></button></div></section>
+
+<section id="done" class="sheet"><h2 id="dhead"></h2><p id="dtext"></p><div id="dcards"></div><button id="copy" class="big">Copy a challenge for friends</button><textarea id="copytext" readonly hidden></textarea><button id="nextlv" class="big" hidden></button><div class="row"><button id="again">Play it again</button><button id="dboards">Boards</button><button id="home">Menu</button></div></section>
+
+<div id="modal" hidden><section class="card" id="modalcard"></section></div>
+<div id="load"><h1>Scrapwing</h1><p id="loadtext">Chewing the gum…</p></div>
+<script type="module">
+import('./js/main.js').catch(e => {
+  console.error(e);
+  document.getElementById('loadtext').textContent = /webgl/i.test(e && e.message) ? 'This browser can’t show 3D graphics. Try Safari or Chrome on a newer phone.' : 'The game didn’t load. Check your connection and open it again.';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,696 @@
+// Scrapwing: turns, camera, input and screens.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import * as S from './sim.js';
+import { createWorld, moodOf, swatch, mendNormals } from './world.js';
+import { makeGlider, makeSlingshot, makeWindsock, makeRibbon } from './glider.js';
+import * as A from './audio.js';
+import * as B from './board.js';
+import * as Look from './look.js';
+import { LEVELS, STAR_POINTS, levelAt, loaner, loanerName, levelStars, levelText, starText } from './levels.js';
+import { makePilot, TRAIL_LOOK } from './pilots.js';
+import { LEGEND_ART } from './legends.js';
+
+const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, k) => a + (b - a) * k;
+const V = (x, y, z) => new THREE.Vector3(x, y, z), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const k in props) k in e ? (e[k] = props[k]) : e.setAttribute(k, props[k]); e.append(...kids); return e; };
+
+/* ---------- saved on this device ---------- */
+
+const KEY = 'scrapwing.v1';
+const blankDay = () => ({ day: 0, tPoints: 0, tFar: 0, tFarBuild: [], tBulls: 0, tSkips: 0, tStars: 0 });
+const blankRec = () => ({ ...blankDay(), nick: '', points: 0, far: 0, farBuild: [], bulls: 0, skips: 0, career: 0, day: 0, dayId: 0, stars: 0, owned: null });
+let save = { best: {}, round: null, thrown: 0, mute: false, build: null, names: [], rec: null, seen: 0, planes: {}, tilt: false, levels: {}, peaks: {}, plain: null, pilot: 'frog', trail: 'white' };
+try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+if (!save.rec) { // coming from the first version: old best rounds count towards unlocks
+  const old = Object.values(save.best).filter(Number.isFinite); save.rec = { ...blankRec(), points: Math.max(0, ...old), career: old.reduce((a, b) => a + b, 0) }; save.best = {}; save.seen = save.rec.career;
+} else save.rec = { ...blankRec(), ...save.rec };
+// The unlock track grew and got slower. Whatever the old one had already opened stays open.
+save.rec.tPoints = Math.max(save.rec.tPoints, save.rec.day); // a daily-course round was always a round played today
+if (!Array.isArray(save.rec.owned)) save.rec.owned = S.earlierUnlocks(save.rec.career);
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
+A.mute(save.mute);
+
+/* ---------- renderer ---------- */
+
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const camera = new THREE.PerspectiveCamera(60, 1, 0.35, 3200);
+const world = createWorld(renderer), scene = world.scene;
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.55, 0.92);
+const output = new OutputPass();
+// One broken pixel would be smeared across the whole screen by the glow, so drop any before it gets there.
+const guard = (mat, line, name) => {
+  if (!mat.fragmentShader.includes(line)) throw new Error('Glow filter not applied');
+  mat.fragmentShader = mat.fragmentShader.replace(line, `${line}\nfor(int i=0;i<3;i++){ if(!(${name}[i]>=0.&&${name}[i]<=40.)) ${name}[i]=${name}[i]>40.?40.:0.; }`); mat.needsUpdate = true;
+};
+guard(bloom.materialHighPassFilter, 'vec4 texel = texture2D( tDiffuse, vUv );', 'texel');
+guard(output.material, 'gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor');
+composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(output);
+
+// Start sharp, and give up detail only if this phone can't keep up.
+const SHARP = [2, 1.6, 1.3, 1.05, 0.85]; let quality = 0, W = 1, H = 1;
+function resize() {
+  W = innerWidth; H = innerHeight; const pr = Math.min(devicePixelRatio || 1, SHARP[quality]);
+  renderer.setPixelRatio(pr); renderer.setSize(W, H, false); composer.setPixelRatio(pr); composer.setSize(W, H);
+  bloom.enabled = quality < 3 && !save.noGlow; camera.aspect = W / H; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+let slow = 0, frames = 0;
+function pace(ms) { if (ms > 700 || window.scrapwing?.still) return; frames++; slow = lerp(slow || 16, Math.min(ms, 150), 0.05); if (frames > (slow > 45 ? 25 : 70) && slow > 23 && quality < SHARP.length - 1) { quality++; frames = 0; slow = 16; resize(); } }
+
+// Last resort: nothing in this world is pure black, so if most sampled points are, the glow has gone wrong here.
+const gl = renderer.getContext(), px = new Uint8Array(4); let watch = 0;
+function watchdog() {
+  if (!bloom.enabled || quality > 3 || ++watch % 40) return; const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; let dark = 0;
+  for (const [x, y] of [[0.5, 0.9], [0.2, 0.7], [0.8, 0.6], [0.5, 0.5], [0.3, 0.35]]) { gl.readPixels(w * x | 0, h * y | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (px[0] + px[1] + px[2] === 0) dark++; }
+  if (dark >= 3) { save.noGlow = true; store(); resize(); }
+}
+
+/* ---------- props ---------- */
+
+const rig = V(S.SLING.x, S.SLING.y, S.SLING.z), sling = makeSlingshot(), sock = makeWindsock();
+sling.position.copy(rig); scene.add(sling); sock.position.set(4.6, 11.6, -7.5); scene.add(sock); mendNormals(sling);
+const thread = makeRibbon(260, 0.017, '#ff3b2a', { fade: false }), trails = [0, 1].map(() => makeRibbon(46, 0.022, '#ffffff', { opacity: 0.55 }));
+scene.add(thread, ...trails);
+const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false }), 14); dots.frustumCulled = false; scene.add(dots);
+const drop = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8, uniforms: { o: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform float o; varying vec2 u; void main(){ float r=length(u); float a=smoothstep(.62,.1,r)*.62+smoothstep(.07,.0,abs(r-.86))*.5; gl_FragColor=vec4(.01,.07,.12,a*o); }' }));
+drop.renderOrder = 2; scene.add(drop);
+
+/* ---------- state ---------- */
+
+const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+// Today's records start again when the date changes on this phone.
+const newDay = () => { const t = today(); if (save.rec.dayId !== t) Object.assign(save.rec, blankDay(), { dayId: t }); };
+const freshSeed = () => 1000 + Math.floor(Math.random() * 1500000);
+const DEFAULT = { nose: 'cardboard', wings: 'balsa', tail: 'balsa' };
+const career = () => save.rec.career;
+let screen = 'load', course = null, R = null, turn = 0, glider = null, wrecks = [], sim = null, time = 20, slowmo = 0, slot = 'wings', spin = 0.6, spinV = 0;
+let sheet = 0.2, yaw = 0, pull = 0, recoil = 0, input = { x: 0, y: 0 }, keys = {}, camYaw = 0, orbit = 0, shake = 0, fov = 60, lift = 0, liftX = 0, restAt = 0, lastResult = null, lookX = 0, lookY = 0, dragX = 0, dragY = 0, beaten = false, mapRange = 345;
+const me = () => R.players[turn], round = () => me().card.used;
+const open = (kind, id) => S.isOpen(kind, id, career(), save.rec.owned);
+const okBuild = b => S.usable(b, career(), save.rec.owned);
+const level = () => (R?.level ? levelAt(R.level.w, R.level.n) : null);
+const myBuild = () => (okBuild(save.build) ? save.build : DEFAULT);
+if (!open('pilot', save.pilot)) save.pilot = 'frog'; if (!open('trail', save.trail)) save.trail = 'white';
+
+function show(s) { screen = s; document.body.dataset.screen = s; if (s !== 'aim' && s !== 'fly') hint(''); $('stick').classList.remove('on'); dots.visible = false; }
+function hint(t) { if (t) $('hint').textContent = t; $('hint').classList.toggle('on', !!t); }
+function shout(t) { const s = $('shout'); s.textContent = t; s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); }
+
+function setCourse({ seed, world: w = 0, classic = false }) {
+  const next = S.makeCourse(seed, w, classic); if (course?.key === next.key) return; course = next; world.setCourse(course); dots.material.color.set(w === 3 || w === 4 ? '#ef3e2c' : '#ffffff'); makeLabels();
+}
+const daily = () => { const d = new Date(), n = Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); return { seed: today(), world: n % S.WORLDS.length }; };
+/* Planes that stay: the longest flight to each far island, kept for good. */
+let parked = [];
+const planeKey = k => `${course.world}-${k}`;
+const okPlane = p => p && Array.isArray(p.b) && p.b.length === 3 && p.b.every(m => Object.hasOwn(S.MATERIALS, m)) && ['x', 'y', 'z', 'r', 'd'].every(k => Number.isFinite(p[k]));
+function parkPlanes() {
+  parked.forEach(scrap); parked = [];
+  for (const I of course.far) {
+    world.peakDone(I.far, !!save.peaks[planeKey(I.far)]); const p = save.planes[planeKey(I.far)]; world.claim(I.far, okPlane(p)); if (!okPlane(p)) continue;
+    const g = makeGlider({ nose: p.b[0], wings: p.b[1], tail: p.b[2] }); mendNormals(g); g.position.set(p.x, Math.max(0.2, S.ground(course, p.x, p.z, time).h + 0.28), p.z); g.rotation.set(0, p.r, 0.1); g.far = I.far; g.frog.visible = false; scene.add(g); parked.push(g);
+  }
+}
+function leavePlane(k, d) {
+  const key = planeKey(k), old = save.planes[key]; if (okPlane(old) && old.d >= d) return false;
+  save.planes[key] = { b: S.SLOTS.map(s => me().build[s]), x: +glider.position.x.toFixed(2), y: +(sim.y + 0.28).toFixed(2), z: +glider.position.z.toFixed(2), r: +glider.rotation.y.toFixed(2), d, at: Date.now() };
+  const i = parked.findIndex(g => g.far === k); if (i >= 0) scrap(parked.splice(i, 1)[0]); world.claim(k, true); sync(); return true;
+}
+const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks });
+function clearWrecks() { wrecks.forEach(scrap); wrecks = []; parkPlanes(); }
+const scrap = g => { g.removeFromParent(); g.traverse(o => o.geometry?.dispose()); };
+function newGlider() { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(R ? me().build : myBuild(), (R && me().pilot) || save.pilot); mendNormals(glider); scene.add(glider); }
+
+function startRound(at, names, rival) {
+  setCourse(at); clearWrecks();
+  const b = myBuild(), crew = [save.pilot, ...Object.keys(S.PILOTS).filter(k => k !== save.pilot && open('pilot', k))];
+  R = { seed: at.seed, world: at.world || 0, classic: !!at.classic, rival: rival || null, players: names.map((n, i) => ({ name: n, card: S.newCard(), build: { ...b }, ...(names.length > 1 ? { pilot: crew[i % crew.length] } : {}) })) }; turn = 0;
+  yaw = course.islands[0].a; keep(); openShop();
+}
+function startLevel(w, n) {
+  const L = levelAt(w, n); setCourse({ seed: L.seed, world: w }); clearWrecks();
+  R = { seed: L.seed, world: w, classic: false, rival: null, level: { w, n, best: 0, landed: false }, players: [{ name: 'You', card: S.newCard(L.throws), build: { ...(loaner(L) || myBuild()) } }] }; turn = 0;
+  yaw = L.kind === 'target' ? course.islands[L.isl].a : L.kind === 'reach' ? course.far[L.far].a : course.islands[0].a; keep(); openShop();
+}
+const starsOf = (w, n) => save.levels[`${w}-${n}`] || 0, STARS = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+const keep = () => { save.round = R && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
+
+function hud() {
+  const p = me(), many = R.players.length > 1;
+  const L = level(), lv = R.level; $('total').textContent = !L || L.kind === 'score' ? S.cardScore(p.card) : lv.best + ({ far: ' m', reach: ' m' }[L.kind] || '');
+  $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
+  $('pips').replaceChildren(...Array.from({ length: p.card.max || S.THROWS }, (_, i) => el('i', { className: i < p.card.used ? 'used' : '' })));
+  const w = course.winds[Math.min(round(), S.THROWS - 1)]; $('windtxt').textContent = `Wind ${Math.round(w.speed * 3)} km/h`; world.setWind(w); labelText();
+}
+
+/* ---------- workshop ---------- */
+
+const SWATCH = {
+  paper: 'repeating-linear-gradient(#fffdf5 0 7px,#8fbfe2 7px 8.5px)', balsa: 'repeating-linear-gradient(94deg,#e9c48c 0 5px,#d9ac6c 5px 7px,#efcf9e 7px 12px)',
+  foil: 'conic-gradient(from 20deg at 35% 40%,#fff,#9fb0bd,#eef3f6,#8496a4,#fff,#b5c3cd,#fff)', rubber: 'repeating-linear-gradient(60deg,#2b2f36 0 7px,#12151a 7px 10px)',
+  leaf: 'repeating-linear-gradient(70deg,#ffffff30 0 2px,transparent 2px 8px),linear-gradient(90deg,#4c9c34,#a8dc5a 50%,#4c9c34)', toast: 'radial-gradient(ellipse at 50% 45%,#ffe882 0 16%,transparent 17%),radial-gradient(#d9985a 55%,#6c3414)',
+  silk: 'linear-gradient(90deg,#ff5a4c 0 17%,#ffb02e 0 34%,#ffe45a 0 50%,#4cc88a 0 67%,#3c9cf0 0 84%,#8c5ae0 0)', jelly: 'radial-gradient(circle at 32% 26%,#fff 0 8%,#8cf0a0 18%,#3cc65c 65%,#1f9a40)',
+  carbon: 'linear-gradient(#ff5a2c,#ff5a2c) 0 50%/100% 3px no-repeat,repeating-conic-gradient(#2e343e 0 25%,#0c0e12 0 50%) 0 0/9px 9px',
+  cardboard: 'repeating-linear-gradient(90deg,#c4935c 0 5px,#a87843 5px 6.5px)', bubble: 'radial-gradient(circle at 40% 35%,#fff 0 18%,#bfe6f4 42%,#8fcbe2 58%,#d9f3fb 62%) 0 0/12px 12px',
+  can: 'linear-gradient(90deg,#0a7d75,#5fe0d2 30%,#12a89a 55%,#0a6b64)', balloon: 'radial-gradient(circle at 34% 28%,#fff 0 8%,#ff7f9f 16%,#ff3d6e 60%,#c81c4a)',
+  gum: 'radial-gradient(circle at 32% 28%,#fff 0 7%,#ffa9cd 14%,#ff6fac 62%,#e44f91)', feather: 'repeating-linear-gradient(115deg,#ffffff40 0 2px,transparent 2px 6px),linear-gradient(#5fd0e2,#1a6fc4 70%,#12305e)',
+};
+const legendArt = k => `radial-gradient(circle at 35% 30%,#ffffffcc 0 9%,transparent 24%),linear-gradient(135deg,${LEGEND_ART[k][0]},${LEGEND_ART[k][1]})`;
+function openShop() { show('shop'); newGlider(); drawShop(); hud(); spin = 0.6; sling.visible = true; }
+function drawShop() {
+  const b = me().build; $('gname').textContent = S.gliderName(b);
+  $('slots').replaceChildren(...S.SLOTS.map(s => { const e = el('button', { role: 'tab', id: 'slot-' + s, onclick: () => { slot = s; A.sfx.tick(); drawShop(); } }, s[0].toUpperCase() + s.slice(1), el('span', { textContent: S.MATERIALS[b[s]].name })); e.setAttribute('aria-selected', s === slot); return e; }));
+  const keys = [...S.STARTERS, ...S.TRACK.filter(t => t.kind === 'mat').map(t => t.id)], L = level(), lent = L && loaner(L); $('shop').classList.toggle('lent', !!lent); $('goal').hidden = !L; if (L) $('goal').replaceChildren(el('b', { textContent: levelText(L, course) }), ` ${starText(L)}`);
+  $('mats').replaceChildren(...keys.map((k, i) => {
+    const sw = el('i'), need = S.unlockAt('mat', k), locked = !open('mat', k); sw.style.background = SWATCH[k];
+    const e = el('button', { id: 'mat-' + k, className: locked ? 'locked' : '', onclick: () => {
+      if (locked) { A.sfx.tick(); $('note').textContent = `${S.MATERIALS[k].name} opens at ${need} career points. You have ${career()}.`; return; }
+      if (b[slot] === k) return drawShop(); if (S.isLegend(b)) Object.assign(b, okBuild(save.plain) && !S.isLegend(save.plain) ? save.plain : DEFAULT); b[slot] = k; save.build = { ...b }; save.plain = { ...b }; A.sfx.pick(i % 6); newGlider(); glider.pop(slot); drawShop(); keep();
+    } }, sw, S.MATERIALS[k].short || S.MATERIALS[k].name);
+    e.setAttribute('aria-pressed', b[slot] === k); if (locked) e.setAttribute('aria-label', `${S.MATERIALS[k].name}, locked until ${need} points`); return e;
+  }));
+  sheet = clamp($('shop').offsetHeight / H / 2, 0.16, 0.34);
+  const mine = S.LEGENDS.filter(k => open('mat', k)); $('legends').hidden = !mine.length || !!lent;
+  $('legends').replaceChildren(...mine.map(k => { const sw = el('i'), e = el('button', { id: 'leg-' + k, onclick: () => { if (b.wings === k) return; if (!S.isLegend(b)) save.plain = { ...b }; b.nose = b.wings = b.tail = k; save.build = { ...b }; A.sfx.pick(5); newGlider(); glider.pop(); drawShop(); keep(); } }, sw, S.MATERIALS[k].short); sw.style.background = legendArt(k); e.setAttribute('aria-pressed', b.wings === k); return e; }));
+  const M = S.MATERIALS[b[slot]][slot]; $('note').textContent = lent ? `This level lends you a glider: ${loanerName(L)}.` : S.isLegend(b) ? S.MATERIALS[b.wings].trick : slot === 'nose' ? `${M.land}.` : M.note;
+  const st = S.stats(b), bars = $('bars');
+  if (!bars.children.length) bars.append(...Object.keys(st).map(k => el('div', { id: 'bar-' + k }, k, el('s', {}, el('i')))));
+  for (const k in st) $('bar-' + k).querySelector('i').style.width = st[k] * 100 + '%';
+}
+
+/* ---------- slingshot ---------- */
+
+function openAim(newOne) {
+  show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
+  hint(save.thrown < 2 ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
+}
+function fire() {
+  sim = S.launch(me().build, course, round(), yaw, pull, time); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
+  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); world.mark(-1, null); world.resetSky(); threadFrom.copy(rig); cut = false; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
+  show('fly'); $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible';
+  glider.frog.mood('calm'); hint(save.thrown <= 2 ? 'Drag anywhere to steer while the thread lasts.' : ''); acc = 0;
+}
+function act() { if (screen !== 'fly' || !sim) return; if (sim.onThread) S.cutThread(sim); else S.dive(sim); }
+
+/* ---------- things that happen in flight ---------- */
+
+const threadFrom = rig.clone(); let cut = false;
+const steerable = () => !!sim && (sim.onThread || (sim.p.power === 'carpet' && sim.phase === 'fly' && !sim.diving));
+const diveReady = () => { $('act').textContent = 'Dive!'; $('act').className = 'dive'; $('act').style.visibility = ''; $('spool').style.visibility = 'hidden'; };
+const POPS = { boost: 'Boost!', lift: 'Updraft!', thread: 'New thread!', star: `+${S.STAR_BONUS}!` }, MIDAIR = ['snap', 'bird', 'pop', 'reborn'];
+const rnd = k => (Math.random() - 0.5) * k;
+const burst = (n, o) => world.fx.emit(n, i => ({ x: sim.x + rnd(0.6), y: sim.y + 0.2, z: sim.z + rnd(0.6), ...o(i) }));
+const CONF = ['#ef3e2c', '#ffd23f', '#2aa7a0', '#ffffff', '#ff7fb6'];
+function react(e) {
+  const k = e.type; A.sfx[k]?.(e.kind ?? e.n ?? e.hard); try { if (k !== 'rest' && k !== 'dive') navigator.vibrate?.(k === 'snap' ? 40 : 20); } catch {}
+  if (k === 'snap') { slowmo = calm ? 0 : 0.42; shout('Snap!'); if (ptr) { ptr.x = ptr.lx = ptr.nx ?? ptr.x; ptr.y = ptr.ny ?? ptr.y; ptr.look = !steerable(); } cut = true; input = { x: 0, y: 0 }; glider.frog.mood('panic'); $('act').textContent = 'Dive!'; $('act').className = 'dive'; $('spool').style.visibility = 'hidden'; $('stick').classList.remove('on'); hint(save.thrown <= 3 ? 'You can’t steer now. One dive left: time it over the target. Drag to look around.' : ''); burst(10, () => ({ vx: rnd(6), vy: rnd(6), vz: rnd(6), g: 2, size: 0.18, max: 0.6, c: '#ff3b2a' })); }
+  if (k === 'dive') { glider.frog.mood('dive'); hint(''); }
+  if (k === 'bird') { world.hitSky('bird', e.i, sim.vx, sim.vz); shout(sim.birds > 1 ? `Bird ×${sim.birds}` : `Bird! +${S.BIRD_POINTS}`); shake = 0.12; }
+  if (k === 'pop') {
+    world.hitSky('pop', e.i, sim.vx, sim.vz); shout(POPS[e.kind]); shake = 0.3; if (!calm && e.kind !== 'star') fov += 12;
+    if (e.kind === 'thread') { if (cut) { cut = false; thread.pts.length = 0; threadFrom.set(sim.x, sim.y, sim.z); thread.fadeTo(1); } if (ptr) { ptr.x = ptr.nx ?? ptr.x; ptr.y = ptr.ny ?? ptr.y; ptr.look = false; } input = { x: 0, y: 0 }; $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible'; glider.frog.mood('calm'); if ((save.told ||= 0) < 3) { save.told++; hint('You’re back on a thread. Steer!'); } }
+    else if (!sim.onThread && !sim.diving) { diveReady(); glider.frog.mood('panic'); }
+  }
+  if (k === 'reborn') { shout('Reborn!'); diveReady(); glider.frog.mood('panic'); shake = 0.4; burst(70, () => ({ vx: rnd(12), vz: rnd(12), vy: 3 + Math.random() * 10, g: 4, drag: 1, size: 0.6, grow: 0.8, max: 1.2, a: 0.9, c: ['#ffdf5a', '#ff8a1c', '#e63a12'][Math.floor(Math.random() * 3)] })); }
+  if (!MIDAIR.includes(k)) { $('act').style.visibility = 'hidden'; hint(''); $('spool').style.visibility = 'hidden'; }
+  if (k === 'splash') { burst(60, () => { const a = Math.random() * 6.3, q = 1.5 + Math.random() * 4; return { vx: Math.cos(a) * q + sim.vx * 0.15, vz: Math.sin(a) * q + sim.vz * 0.15, vy: 4 + Math.random() * 8, g: 15, size: 0.45, grow: DUSTY.includes(course.world) ? 2.2 : 0.5, max: 1.1, a: 0.9, c: SPLASH[course.world][Math.random() > 0.5 ? 1 : 0] }; }); shake = 0.25; }
+  if (k === 'skip') { burst(26, () => ({ vx: sim.vx * 0.3 + rnd(5), vz: sim.vz * 0.3 + rnd(5), vy: 3 + Math.random() * 4, g: 14, size: 0.36, grow: 0.4, max: 0.8, a: 0.9, c: SPLASH[course.world][0] })); shout(e.n === 1 ? 'Skip!' : `Skip ×${e.n}`); glider.frog.mood('panic'); }
+  if (['thud', 'bounce', 'bonk', 'stick'].includes(k)) { burst(k === 'stick' ? 14 : 20, () => ({ vx: rnd(6), vz: rnd(6), vy: 1 + Math.random() * 3.5, g: 7, drag: 2, size: 0.4, grow: 0.9, max: 0.9, a: 0.6, c: k === 'stick' ? '#ff8fc0' : '#f3dfb4' })); shake = Math.min(0.4, 0.1 + (e.hard || 5) * 0.02); }
+  if (k === 'rest') settle(e.result);
+}
+const SPLASH = [['#f4feff', '#f4feff'], ['#ffffff', '#cfeefa'], ['#ff8a2a', '#ffd060'], ['#ffffff', '#ffe6f4'], ['#ffe0a4', '#e8b878'], ['#b8f07a', '#6c9c4c'], ['#38f0ff', '#ff5fd0'], ['#d8dae4', '#a8aab8']], DUSTY = [3, 4, 7];
+const HEAD = { bull: ['Dead centre!', 'Right on the button!', 'Bullseye!'], yellow: ['So close!', 'Lovely!'], white: ['Nice one!', 'In the rings!'], red: ['Just inside!', 'Caught the edge!'], land: ['Dry land!', 'It counts!'], far: ['Land ahoy!', 'Explorer!', 'What a flight!'] };
+const RING = { bull: ['Red centre', '#ef3e2c', '#fff'], yellow: ['Yellow ring', '#ffd23f', '#0b3344'], white: ['White ring', '#fff9ec', '#0b3344'], red: ['Outer red ring', '#ef3e2c', '#fff'], land: ['Outside the rings', '#e3eef1', '#0b3344'] };
+const SOUND = { far: 'bull', yellow: 'ring', white: 'ring', red: 'land' };
+function settle(r) {
+  // the plane you see must sit exactly where it was scored
+  if (!r.wet) { glider.position.x = sim.x; glider.position.z = sim.z; glider.position.y = sim.y + (sim.p.nose.stick ? 0.15 : 0.28); }
+  const L = level(), lv = R.level, hitI = course.islands[r.island], ringed = hitI && RING[r.grade];
+  if (hitI) { const [u, w] = S.toLocal(hitI, sim.x, sim.z), [mu, mw] = hitI.T.move ? hitI.T.move(sim.t) : [0, 0]; world.mark(r.grade === 'land' ? -1 : r.island, r.grade === 'land' ? null : r.dist, u - mu, w - mw); }
+  const counts = !L || L.kind === 'score' || (L.kind === 'target' && r.island === L.isl), wrong = L?.kind === 'target' && hitI && !counts; if (!counts) r = { ...r, points: 0 };
+  restAt = performance.now(); lastResult = r; const p = me(), c = p.card, old = r.island >= 0 ? c.best[r.island] : 0, was = S.cardScore(c); c.used++;
+  if (r.points > old) c.best[r.island] = r.points;
+  glider.frog.mood(r.grade === 'miss' || wrong ? 'sad' : 'joy'); setTimeout(() => A.sfx[wrong ? 'land' : r.peak ? 'peak' : SOUND[r.grade] || r.grade](), 250);
+  if ((r.grade === 'bull' && !wrong) || r.grade === 'far') { slowmo = 0; for (let i = 0; i < 3; i++) setTimeout(() => sim && burst(45, () => ({ vx: rnd(13), vz: rnd(13), vy: 6 + Math.random() * 9, g: 9, drag: 1.4, size: -0.42, max: 2.6, c: CONF[Math.floor(Math.random() * 5)], floor: sim.y })), i * 260); }
+  wrecks.push(glider); if (wrecks.length > 12) scrap(wrecks.shift()); world.holder(r.island)?.attach(glider);
+  const I = course.islands[r.island], gain = S.cardScore(c) - was, flown = Math.round(Math.hypot(sim.x - rig.x, sim.z - rig.z));
+  const far = r.grade === 'far' ? course.far[r.far] : null, lvNews = L ? levelUp(L, lv, r, flown) : [], stays = far && R.players.length === 1 && leavePlane(r.far, flown), lines = r.peak ? ['Top of the world!', 'King of the hill!'] : HEAD[r.grade] || S.WORLDS[course.world].miss, news = [...lvNews, ...record(r, gain, flown)];
+  const head = wrong ? 'Wrong island!' : lines[c.used % lines.length], text = far ? `${r.peak ? `You stuck the landing on top of ${far.name}` : `You reached ${far.name}`}, ${flown} m out.${stays ? ' Your plane stays there for good.' : R.players.length === 1 ? ` Your ${save.planes[planeKey(r.far)].d} m plane keeps its spot.` : ''}` : r.grade === 'miss' ? `${S.WORLDS[course.world].swim} ${flown} m out. No points.` : wrong ? `That’s ${I.name}. This level wants ${course.islands[L.isl].name}.` : L && !counts ? `${I.name}, ${flown} m out.` : `${I.name}: ${r.points} points${r.grade === 'land' ? '' : `, ${r.dist.toFixed(1)} m from the middle`}${r.points <= old ? `. You already had ${old} there` : old ? `, up from ${old}` : ''}.`;
+  $('rhead').textContent = gain > 0 ? `+${gain} ${head}` : head; $('rtext').textContent = text; const chip = $('rchip'); chip.hidden = !ringed || !!(L && !counts); if (ringed) { chip.textContent = ringed[0]; chip.style.background = ringed[1]; chip.style.color = ringed[2]; } $('rnews').replaceChildren(...news.map(n => el('span', { textContent: n }))); if (news.length) setTimeout(() => A.sfx.perfect(), 900); keep(); hud();
+  if (S.cardDone(c) && R.players.length === 1) $('rnext').textContent = L ? 'See your stars' : 'See your score';
+  else { const n = nextTurn(); $('rnext').textContent = n < 0 ? 'See the scores' : n === turn ? 'Throw again' : `Pass to ${R.players[n].name}`; }
+  $('rbuild').hidden = nextTurn() < 0 || !!(L && L.build); setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
+}
+// Move a level's goal along, and pay out any star not won before.
+let owed = 0;
+function levelUp(L, lv, r, flown) {
+  const v = { target: r.points, score: S.cardScore(me().card), skips: sim.skips }[L.kind] ?? flown; lv.best = Math.max(lv.best, v); if (L.kind === 'reach' && r.far === L.far) lv.landed = true;
+  const now = levelStars(L, lv.best, lv.landed), key = `${lv.w}-${lv.n}`, had = save.levels[key] || 0; if (now === 3) me().card.done = true; if (now <= had) return [];
+  newDay(); save.rec.tStars += now - had; save.levels[key] = now; owed = (now - had) * STAR_POINTS; save.rec.stars = Object.values(save.levels).reduce((a, b) => a + b, 0); sync(); return [`${STARS(now)}  +${owed} career points`];
+}
+// Records and unlocks. Pass-the-phone rounds earn unlocks, but records are only for solo play.
+function record(r, gain, flown) {
+  const rec = save.rec, solo = R.players.length === 1, news = [], before = rec.career; if (gain > 0) rec.career += gain; rec.career += owed; owed = 0;
+  if (r.grade === 'far') { const key = planeKey(r.far), first = !(save.reached ||= {})[key], n = first ? S.FAR_REWARD.first : S.FAR_REWARD.again; save.reached[key] = 1; rec.career += n; news.push(`${first ? 'New island found! ' : ''}+${n} career points`); }
+  if (r.peak) {
+    const key = planeKey(r.far), first = !save.peaks[key], n = first ? S.PEAK_REWARD.first : S.PEAK_REWARD.again, k = S.legendOf(course.world); save.peaks[key] = 1; rec.career += n; world.peakDone(r.far, true);
+    if (!open('mat', k)) { rec.owned.push('mat:' + k); news.unshift(`Special plane won: ${S.MATERIALS[k].name}! ${S.MATERIALS[k].trick}`); } news.push(`${first ? 'Mountaintop!' : 'Mountaintop again!'} +${n} career points`); sync();
+  }
+  if (sim.bonus) { rec.career += sim.bonus; const b = sim.birds, st = sim.bonus - b * S.BIRD_POINTS; news.push(`${[b ? `${b} bird${b > 1 ? 's' : ''}` : '', st ? 'star balloon' : ''].filter(Boolean).join(' and ')}: +${sim.bonus} career points`); }
+  for (const t of S.TRACK) if (t.at > before && t.at <= rec.career && !rec.owned.includes(t.key)) news.push(`Unlocked: ${S.trackName(t)}!`);
+  newDay();
+  if (solo) {
+    if (r.grade === 'bull' && gain > 0) { rec.bulls++; rec.tBulls++; }
+    if (flown > rec.tFar) { rec.tFar = flown; rec.tFarBuild = S.SLOTS.map(k => me().build[k]); } rec.tSkips = Math.max(rec.tSkips, sim.skips);
+    if (flown > rec.far) { if (rec.far > 150) news.push(`Your longest flight: ${flown} m`); rec.far = flown; rec.farBuild = S.SLOTS.map(k => me().build[k]); }
+    if (sim.skips > rec.skips) { rec.skips = sim.skips; if (sim.skips > 2) news.push(`Skip record: ${sim.skips}`); }
+  }
+  share(); return news;
+}
+const share = () => B.push(save.rec);
+function nextTurn() { const n = R.players.length; for (let i = 1; i <= n; i++) { const k = (turn + i) % n; if (!S.cardDone(R.players[k].card)) return k; } return -1; }
+function advance(rebuild) {
+  const n = nextTurn(); if (n < 0) return finish(); const changed = n !== turn; turn = n; keep();
+  if (rebuild || (changed && me().card.used === 0)) openShop(); else openAim(true);
+}
+
+/* ---------- end of round ---------- */
+
+const RANK = [[S.PERFECT, 'Perfect round!'], [525, 'Master of junk!'], [400, 'Island hopper!'], [250, 'Getting the hang of it!'], [100, 'Mostly airborne!'], [0, 'A lot of swimming!']];
+const nextLevel = () => { const { w, n } = R.level; if (n < 9) return [w, n + 1]; for (let k = 1; k < S.WORLDS.length; k++) { const q = (w + k) % S.WORLDS.length; if (open('world', q) && !starsOf(q, 9)) return [q, 0]; } return null; };
+function finishLevel() {
+  const L = level(), lv = R.level, st = levelStars(L, lv.best, lv.landed), nx = st ? nextLevel() : null; save.round = null; store();
+  $('dhead').textContent = ['Not this time!', 'Got one!', 'Two stars!', 'Three stars!'][st]; $('dtext').textContent = `${S.WORLDS[lv.w].name}, level ${lv.n + 1}. ${levelText(L, course)}`;
+  $('dcards').replaceChildren(el('p', { className: 'stars', textContent: STARS(st) }), el('p', { textContent: st === 3 ? 'Nothing left to prove here.' : starText(L) }));
+  $('copytext').hidden = $('copy').hidden = true; $('nextlv').hidden = false; $('nextlv').textContent = nx ? (nx[0] === lv.w ? `Level ${nx[1] + 1}` : `On to ${S.WORLDS[nx[0]].name}`) : st ? 'Pick a level' : 'Try again';
+  $('nextlv').onclick = () => { if (nx) startLevel(...nx); else if (st) openLevels(lv.w); else startLevel(lv.w, lv.n); }; if (st === 3) A.sfx.perfect(); else if (st) A.sfx.ring(); show('done');
+}
+function finish() {
+  if (R.level) return finishLevel(); $('nextlv').hidden = true; $('copy').hidden = false;
+  const P = R.players, scores = P.map(p => S.cardScore(p.card)), top = Math.max(...scores), solo = P.length === 1, mine = scores[0];
+  let topped = false;
+  if (solo) {
+    const rec = save.rec, k = course.key, t = daily(); newDay(); rec.tPoints = Math.max(rec.tPoints, mine); topped = mine > rec.points && rec.points > 0; rec.points = Math.max(rec.points, mine);
+    save.best[k] = Math.max(save.best[k] || 0, mine); const ks = Object.keys(save.best); if (ks.length > 60) delete save.best[ks[0]];
+    if (!R.classic && R.seed === t.seed && R.world === t.world) rec.day = Math.max(rec.day, mine);
+    share();
+  }
+  save.round = null; store();
+  const win = P.filter((_, i) => scores[i] === top);
+  $('dhead').textContent = solo ? RANK.find(r => mine >= r[0])[1] : win.length > 1 ? 'It’s a tie!' : `${win[0].name} wins!`;
+  $('dtext').textContent = R.rival ? (mine > R.rival.score ? `You beat the ${R.rival.score} you were sent.` : mine === R.rival.score ? `Level with your friend on ${mine}.` : `${R.rival.score - mine + 10} more would have beaten your friend.`) : solo ? `${mine} out of a possible ${S.PERFECT}${topped ? '. Your best ever!' : '.'}` : `Highest possible is ${S.PERFECT}.`;
+  const row = (name, card) => el('div', { className: 'pc' }, el('header', {}, name, el('b', { textContent: S.cardScore(card) })), el('ol', {}, ...card.best.map((b, i) => el('li', { className: 's' + b }, el('b', { textContent: b || '–' }), course.islands[i].name))));
+  $('dcards').replaceChildren(...P.map(p => row(solo ? (R.rival ? 'You' : 'Your round') : p.name, p.card)), ...(R.rival ? [row('Your friend', R.rival.card)] : []));
+  $('copytext').hidden = true; $('copy').textContent = 'Copy a challenge for friends';
+  if (top === S.PERFECT) A.sfx.perfect(); else A.sfx.ring(); show('done');
+}
+const SITE = self.SCRAPWING_SITE || '';
+function challenge() {
+  const p = R.players.reduce((a, b) => (S.cardScore(b.card) > S.cardScore(a.card) ? b : a)); 
+  const said = `I scored ${S.cardScore(p.card)} out of ${S.PERFECT} on Scrapwing. Beat me on the same course`, code = S.codeFor(R, p.card);
+  return SITE ? `${said}: ${SITE}?c=${code}` : `${said}. Open the game, tap “Friends”, then “Enter a challenge code”, and paste: ${code}`;
+}
+
+/* ---------- title and dialogs ---------- */
+
+function openTitle() {
+  R = null; turn = 0; sim = null; const at = daily(); setCourse(at); clearWrecks(); newGlider(); show('title'); world.streaks(0.5);
+  const best = save.best[course.key], s = save.round; $('resume').hidden = !s; $('daily').classList.toggle('big', !s);
+  $('dailynote').textContent = `Today: ${S.WORLDS[at.world].name}${best ? `. Your best is ${best}` : ', the same for everyone'}`; track();
+}
+const modal = (...kids) => { $('modalcard').replaceChildren(...kids); $('modal').hidden = false; };
+const closeModal = () => ($('modal').hidden = true);
+$('modal').onclick = e => { if (e.target === $('modal')) closeModal(); };
+function track() {
+  const c = career(), next = S.TRACK.find(t => !open(t.kind, t.id)), from = Math.max(0, ...S.TRACK.filter(t => t.at <= c).map(t => t.at));
+  $('tracktext').textContent = next ? `${next.at - c} points to ${S.trackName(next)}` : 'Everything unlocked'; $('trackbar').style.width = next ? `${((c - from) / (next.at - from)) * 100}%` : '100%';
+}
+/* Little portraits, drawn once by the game's own renderer. */
+const faces = {};
+function face(kind) {
+  if (faces[kind]) return faces[kind]; const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 20), m = makePilot(kind); m.y0 = 0; m.animate(1, 0.5, { x: 0, y: 0 }, 9); m.rotation.y = -0.45; sc.add(m, new THREE.HemisphereLight('#ffffff', '#c8d8d0', 2.6)); const l = new THREE.DirectionalLight('#fff4dc', 3.2); l.position.set(-2, 3, -4); sc.add(l);
+  cam.position.set(0, 0.5, -2.15); cam.lookAt(0, 0.3, 0); const pr = renderer.getPixelRatio(), n = 96, c = el('canvas'); c.width = c.height = Math.round(n * pr); const old = renderer.getClearColor(new THREE.Color()).clone(), oa = renderer.getClearAlpha(), sh = renderer.shadowMap.enabled;
+  renderer.shadowMap.enabled = false; renderer.setClearColor('#cfeaf0', 1); renderer.setViewport(0, 0, n, n); renderer.setScissor(0, 0, n, n); renderer.setScissorTest(true); renderer.clear(); renderer.render(sc, cam);
+  c.getContext('2d').drawImage(renderer.domElement, 0, renderer.domElement.height - c.height, c.width, c.height, 0, 0, c.width, c.height);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.setClearColor(old, oa); renderer.shadowMap.enabled = sh; scrap(m); return (faces[kind] = c.toDataURL());
+}
+const PEAKS = () => Object.keys(save.peaks).length;
+const TRAIL_ART = { white: 'linear-gradient(90deg,#ffffff00,#fff)', smoke: 'linear-gradient(90deg,#ef3e2c00,#ef3e2c)', bubbles: 'radial-gradient(circle,#ffffff00 34%,#e4fbff 38% 50%,#ffffff00 54%) 0 0/20px 20px', sparks: 'radial-gradient(circle,#fff2b0 0 16%,#ffc02e 18% 26%,#ffc02e00 30%) 0 0/16px 16px', hearts: 'radial-gradient(circle at 36% 40%,#ff4f8f 0 17%,#ff4f8f00 18%) 0 0/24px 24px,radial-gradient(circle at 64% 40%,#ff4f8f 0 17%,#ff4f8f00 18%) 0 0/24px 24px,conic-gradient(from -45deg at 50% 80%,#ff4f8f 0 90deg,#ff4f8f00 0) 0 0/24px 24px', rainbow: 'linear-gradient(#ff5a5a,#ffb84a,#ffee5a,#5ad67a,#5aa8ff,#b07ae8)', fire: 'linear-gradient(90deg,#e63a1200,#e63a12 40%,#ff8a1c 70%,#ffdf6a)', stars: 'radial-gradient(circle,#fff 0 10%,#b8a4ff 12% 18%,#b8a4ff00 22%) 0 0/18px 18px' };
+const artOf = t => (t.kind === 'mat' ? SWATCH[t.id] : t.kind === 'world' ? swatch(t.id) : t.kind === 'trail' ? `${TRAIL_ART[t.id]}` : `center/cover url(${face(t.id)})`);
+let shelf = 'pilot';
+function openLocker(which) {
+  shelf = which || shelf; const c = career(), tabs = el('div', { className: 'tabs' }, ...[['pilot', 'Pilots'], ['trail', 'Trails'], ['special', 'Special'], ['all', 'Unlocks']].map(([k, n]) => { const e = el('button', { id: 'shelf-' + k, textContent: n, onclick: () => { A.sfx.tick(); openLocker(k); } }); e.setAttribute('aria-selected', k === shelf); return e; }));
+  const note = el('p', { id: 'l-note', className: 'small', textContent: shelf === 'all' ? `Every point you score counts, and so does every star. You have ${c.toLocaleString()} so far. Far islands found: ${Object.keys(save.reached || {}).length} of ${S.WORLDS.length * 7}.` : shelf === 'special' ? `Land on a mountaintop, on the green patch under the star, on one of a world’s far islands. Mountaintops so far: ${PEAKS()} of ${S.WORLDS.length * 7}.` : shelf === 'pilot' ? 'Pilots don’t change how a glider flies. Pick your favourite.' : 'Trails are just for show.' }); let body;
+  if (shelf === 'all') body = el('ol', { className: 'list tall' }, ...S.TRACK.map(t => { const got = open(t.kind, t.id), sw = el('i'); sw.style.background = artOf(t); return el('li', { className: got ? 'got' : '' }, sw, el('span', {}, S.trackName(t), el('small', { textContent: { mat: 'Material', world: 'World and 10 levels', pilot: 'Pilot', trail: 'Trail' }[t.kind] })), el('b', { textContent: got ? 'Yours' : t.at.toLocaleString() })); }));
+  else if (shelf === 'special') body = el('ol', { className: 'list tall' }, ...S.LEGENDS.map(k => { const M = S.MATERIALS[k], got = open('mat', k), sw = el('i'); sw.style.background = legendArt(k); return el('li', { id: 'sp-' + k, className: got ? 'got' : '' }, sw, el('span', {}, got ? M.name : '???', el('small', { textContent: got ? M.trick : `A mountaintop in ${S.WORLDS[M.legend].name}` })), el('b', { textContent: got ? 'Yours' : '' })); }));
+  else {
+    const all = shelf === 'pilot' ? S.PILOTS : S.TRAILS; body = el('div', { className: 'shelf' }, ...Object.keys(all).sort((a, b) => S.unlockAt(shelf, a) - S.unlockAt(shelf, b)).map(k => {
+      const ok = open(shelf, k), sw = el('i'), e = el('button', { id: `${shelf}-${k}`, className: ok ? '' : 'locked', onclick: () => { if (!ok) { A.sfx.tick(); note.textContent = `${all[k]} opens at ${S.unlockAt(shelf, k).toLocaleString()} career points. You have ${c.toLocaleString()}.`; return; } save[shelf] = k; store(); A.sfx.pick(3); if (shelf === 'pilot' && (screen === 'title' || screen === 'shop')) newGlider(); openLocker(shelf); } }, sw, shelf === 'pilot' ? all[k].split(' the ')[0] : all[k]);
+      sw.style.background = (shelf === 'trail' ? `${TRAIL_ART[k]},linear-gradient(#1668c9,#5fb8ee)` : artOf({ kind: shelf, id: k })); e.setAttribute('aria-pressed', save[shelf] === k); return e;
+    }));
+  }
+  modal(el('h2', { textContent: 'Locker' }), tabs, note, body, el('button', { id: 't-ok', className: 'big', textContent: 'Done', onclick: closeModal })); if (shelf === 'all') body.querySelector('li:not(.got)')?.scrollIntoView({ block: 'center' });
+}
+const openTrack = () => openLocker('all');
+let atlas = 0;
+function openLevels(w = atlas) {
+  atlas = w; const N = S.WORLDS.length, ok = open('world', w), got = Array.from({ length: 10 }, (_, n) => starsOf(w, n)), total = Object.values(save.levels).reduce((a, b) => a + b, 0);
+  const go = d => () => { A.sfx.tick(); openLevels((w + d + N) % N); }, bar = el('div', { className: 'wbar' }, el('button', { id: 'lv-prev', ariaLabel: 'Previous world', textContent: '‹', onclick: go(-1) }), el('div', {}, el('b', { textContent: S.WORLDS[w].name }), el('span', { textContent: ok ? `${got.reduce((a, b) => a + b, 0)} of 30 stars` : `Opens at ${S.unlockAt('world', w).toLocaleString()} career points` })), el('button', { id: 'lv-next', ariaLabel: 'Next world', textContent: '›', onclick: go(1) })); bar.style.backgroundImage = `linear-gradient(#06243a22,#06243aaa),${swatch(w)}`;
+  const rows = el('ol', { className: 'levels' }, ...LEVELS[w].map((L, n) => { const free = ok && (n === 0 || got[n - 1] > 0), c = S.makeCourse(L.seed, w); return el('li', {}, el('button', { id: 'lv-' + n, className: free ? '' : 'locked', disabled: !free, onclick: () => { closeModal(); startLevel(w, n); } }, el('em', { textContent: n + 1 }), el('span', { textContent: levelText(L, c) }), el('b', { textContent: STARS(got[n]) }))); }));
+  modal(el('h2', { textContent: 'Levels' }), el('p', { className: 'small', textContent: `One star opens the next level. Every new star is worth ${STAR_POINTS} career points. You have ${total} of ${N * 30}.` }), bar, rows, el('button', { id: 'lv-no', textContent: 'Close', onclick: () => { closeModal(); if (screen === 'done') openTitle(); } }));
+}
+function openFriends() {
+  modal(el('h2', { textContent: 'With friends' }), el('button', { id: 'party', className: 'big', textContent: 'Pass the phone', onclick: openParty }), el('p', { className: 'small', textContent: 'Two to four players, one throw each in turn.' }), el('button', { id: 'code', className: 'big', textContent: 'Enter a challenge code', onclick: openCode }), el('p', { className: 'small', textContent: 'Play the exact course a friend sent you. To send one, finish a round and copy the challenge.' }), el('button', { id: 'f-no', textContent: 'Not now', onclick: closeModal }));
+}
+function openWorlds(go) {
+  const c = career(); modal(el('h2', { textContent: 'Pick a world' }), el('p', { textContent: 'You’ll get a new mix of islands, wind and sky every time.' }), el('div', { className: 'worlds' }, ...S.WORLDS.map((w, i) => {
+    const need = S.unlockAt('world', i), locked = !open('world', i), e = el('button', { id: 'world-' + i, className: locked ? 'locked' : '', disabled: locked, onclick: () => { closeModal(); go({ seed: freshSeed(), world: i }); } }, el('b', { textContent: w.name }), el('span', { textContent: locked ? `Opens at ${need.toLocaleString()} points` : w.twist })); e.style.backgroundImage = `linear-gradient(#06243a00 30%,#06243acc),${swatch(i)}`; return e;
+  })), el('button', { id: 'w-no', textContent: 'Not now', onclick: closeModal }));
+}
+
+/* ---------- leaderboards ---------- */
+
+let tab = 'points', period = 'today', asked = 0;
+function openBoards() {
+  const pick = el('div', { className: 'period', role: 'tablist' }), tabs = el('div', { className: 'tabs', role: 'tablist' }), blurb = el('p', { className: 'small' }), list = el('ol', { className: 'list ranks' }), note = el('p', { className: 'small', id: 'b-note' }), nick = el('input', { id: 'nick', maxLength: 14, placeholder: 'Your name on the boards', autocomplete: 'off', value: save.rec.nick }), day = today();
+  const who = el('button', { id: 'rename', onclick: () => { who.hidden = true; nick.hidden = false; nick.focus(); } }), named = () => { const n = save.rec.nick; who.textContent = `Playing as ${n}. Change`; who.hidden = !n; nick.hidden = !!n; };
+  let saving = false; // hiding the box makes it lose focus, which would land back here
+  const saveNick = () => {
+    if (saving) return; saving = true; const n = B.cleanNick(nick.value), changed = n !== save.rec.nick; nick.value = n;
+    if (changed) { save.rec.nick = n; store(); const w = n ? share() : B.remove(); if (w) w.then(draw); else draw(); } named(); saving = false;
+  };
+  nick.onblur = saveNick; nick.onkeydown = e => { if (e.key === 'Enter') nick.blur(); }; // must not return false, or the key is swallowed
+  const choices = () => B.boardsFor(period), board = () => choices().find(b => b.id === tab) || choices().find(b => b.id === 'points');
+  const line = (rank, r, mine) => el('li', { className: `${mine ? 'me ' : ''}${rank <= 3 ? 'top' + rank : ''}` }, el('em', { textContent: rank }), el('span', {}, r.nick, ...(r.extra ? [el('small', { textContent: r.extra })] : [])), el('b', { textContent: r.value.toLocaleString() + board().unit }));
+  const own = () => { const r = save.rec, b = board(); return { id: B.myId(), nick: r.nick || 'You', value: period === 'today' && r.dayId !== day ? 0 : r[B.fieldOf(b, period)] || 0, extra: B.buildOf(b, period, r) }; };
+  const toggle = (box, items, on, set) => box.replaceChildren(...items.map(([id, name, key]) => { const e = el('button', { id, role: 'tab', textContent: name, onclick: () => { set(key); A.sfx.tick(); draw(); } }); e.setAttribute('aria-selected', key === on); return e; }));
+  async function draw() {
+    const mine = ++asked, b = board(), me1 = own(), none = period === 'today' ? 'No scores yet today. The top spot is free.' : 'Nobody’s on this one yet.';
+    toggle(pick, [['per-today', 'Today', 'today'], ['per-all', 'All time', 'all']], period, k => (period = k)); toggle(tabs, choices().map(x => ['tab-' + x.id, x.name, x.id]), b.id, k => (tab = k));
+    blurb.textContent = b.blurb + (period === 'today' ? ' Starts fresh at midnight.' : '');
+    const alone = msg => { list.replaceChildren(...(me1.value ? [line('–', me1, true)] : [])); note.textContent = msg; };
+    alone(me1.value ? '' : 'Loading…');
+    if (B.status() === 'waiting') { note.textContent = 'Connecting to the boards…'; setTimeout(() => mine === asked && !$('modal').hidden && draw(), 1500); return; }
+    let rows = null; try { rows = await B.top(b, period, day); } catch { if (mine === asked) alone('Couldn’t reach the boards just now. Your own records are safe on this phone.'); return; }
+    if (mine !== asked) return;
+    if (!rows) return alone(SITE ? 'Shared boards are coming soon. For now, these are your own records.' : 'Shared boards aren’t available here, so these are your own records.');
+    const at = rows.findIndex(r => r.id === B.myId()); list.replaceChildren(...rows.slice(0, 20).map((r, i) => line(i + 1, r, i === at)), ...(at < 0 && me1.value ? [line('–', me1, true)] : at >= 20 ? [line(at + 1, rows[at], true)] : []));
+    note.textContent = B.problem() === 'name' ? 'That name can’t go on the boards. Try another one.' : B.status() === 'readonly' ? 'You can see the boards, but this account can’t post to them.' : !save.rec.nick ? 'Add a name to put your scores on the boards. Others who play will see it.' : rows.length || me1.value ? '' : none;
+  }
+  modal(el('h2', { textContent: 'Leaderboards' }), who, nick, pick, tabs, blurb, list, note, el('button', { id: 'b-ok', className: 'big', textContent: 'Done', onclick: () => { closeModal(); saveNick(); } })); named(); draw();
+}
+// Progress follows you between phones: always keep the better of the two.
+const num = v => (Number.isFinite(v) ? v : 0), isMap = o => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
+function mergeProgress(d) { // returns [this phone learned something, this phone knew something]
+  let better = false, mine = false; const planes = isMap(d.planes), levels = isMap(d.levels), peaks = isMap(d.peaks);
+  for (const [k, v] of Object.entries(levels)) if (/^[0-7]-[0-9]$/.test(k) && v >= 1 && v <= 3 && !(save.levels[k] >= v)) { save.levels[k] = Math.floor(v); better = true; }
+  for (const k in peaks) if (/^[0-7]-[0-6]$/.test(k) && !save.peaks[k]) { save.peaks[k] = 1; better = true; }
+  for (const k in save.peaks) if (!peaks[k]) mine = true;
+  for (const k in save.levels) if (!(levels[k] >= save.levels[k])) mine = true;
+  save.rec.stars = Object.values(save.levels).reduce((a, b) => a + b, 0);
+  for (let w = 0; w < 8; w++) for (let k = 0; k < 7; k++) { const key = `${w}-${k}`, a = save.planes[key], b = planes[key]; if (okPlane(b) && !(okPlane(a) && a.d >= b.d)) { save.planes[key] = b; (save.reached ||= {})[key] = 1; better = true; } else if (okPlane(a) && !(okPlane(b) && b.d >= a.d)) mine = true; }
+  return [better, mine];
+}
+function mergeRec(c) {
+  const r = save.rec, parts = b => (Array.isArray(b) ? b.filter(m => S.MATERIALS[m]).slice(0, 3) : []);
+  if (num(c.far) > r.far) { r.far = num(c.far); r.farBuild = parts(c.farBuild); }
+  if (c.career !== undefined) r.owned = [...new Set([...r.owned, ...(Array.isArray(c.owned) ? c.owned.filter(k => typeof k === 'string').slice(0, 80) : S.earlierUnlocks(num(c.career)))])];
+  for (const k of ['points', 'bulls', 'skips', 'career']) r[k] = Math.max(r[k], num(c[k]));
+  if (num(c.dayId) > r.dayId) Object.assign(r, blankDay(), { dayId: c.dayId });
+  if (c.dayId === r.dayId) {
+    if (num(c.tFar) > r.tFar) r.tFarBuild = parts(c.tFarBuild);
+    for (const k of ['day', 'tPoints', 'tFar', 'tBulls', 'tSkips', 'tStars']) r[k] = Math.max(r[k], num(c[k])); r.tPoints = Math.max(r.tPoints, r.day);
+  }
+  if (!r.nick) r.nick = B.cleanNick(c.nick);
+}
+B.connect().then(cloud => {
+  if (!cloud) return;
+  B.readPlanes().then(d => { if (!d) return; const [better, mine] = mergeProgress(d); if (better) { store(); if (course) parkPlanes(); } if (mine) sync(); });
+  mergeRec(cloud); store(); share(); if (screen === 'title') track(); if (screen === 'shop') drawShop();
+});
+
+/* ---------- moving to another phone, or from Claude to the website ---------- */
+
+const SAVE_TAG = 'SCRAPWING-SAVE.', KEY_TAG = 'SCRAPWING-KEY-';
+const packed = () => SAVE_TAG + btoa(unescape(encodeURIComponent(JSON.stringify({ rec: save.rec, levels: save.levels, peaks: save.peaks, planes: save.planes, pilot: save.pilot, trail: save.trail })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function unpack(text) {
+  const t = String(text), m = /SCRAPWING-SAVE\.([\w\s-]+)/.exec(t); if (!m) return null;
+  try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/'))))); return o && isMap(o.rec) === o.rec ? o : null; } catch { return null; }
+}
+function openMove() {
+  const mine = B.onSite && B.myKey() ? KEY_TAG + B.myKey() : packed(), box = el('textarea', { id: 'movein', placeholder: 'Paste your code here', spellcheck: false }), note = el('p', { className: 'small', id: 'mv-note' }), out = el('textarea', { id: 'moveout', readOnly: true, hidden: true, value: mine });
+  const copy = el('button', { id: 'mv-copy', className: 'big', textContent: 'Copy my code', onclick: async () => { try { await navigator.clipboard.writeText(mine); copy.textContent = 'Copied'; } catch { out.hidden = false; out.select(); copy.textContent = 'Select and copy the text below'; } } });
+  const load = () => {
+    const key = /SCRAPWING-KEY-([A-Za-z0-9 -]+)/.exec(box.value), data = unpack(box.value);
+    if (key && B.onSite && B.useKey(key[1])) { store(); note.textContent = 'Loading your progress…'; setTimeout(() => location.reload(), 300); return; }
+    if (!data) { note.textContent = 'That doesn’t look like a Scrapwing code. Copy the whole thing and try again.'; return; }
+    mergeRec(data.rec); mergeProgress(data); if (open('pilot', data.pilot)) save.pilot = data.pilot; if (open('trail', data.trail)) save.trail = data.trail; store(); share(); sync(); closeModal(); openTitle(); shout('Welcome back!');
+  };
+  modal(el('h2', { textContent: 'Move my progress' }), el('p', { textContent: B.onSite ? 'This private code is your player. Use it on another phone to carry on there. Don’t share it.' : 'Copy your progress, then paste it into the game on another phone or on the website.' }), copy, out, el('p', { className: 'small', textContent: 'Got a code from somewhere else? Nothing you already have here is lost.' }), box, note, el('button', { id: 'mv-in', textContent: 'Bring it in', onclick: load }), el('button', { id: 'mv-no', textContent: 'Close', onclick: closeModal }));
+}
+
+const HELP = ['Eight gliders, six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
+const tiltText = () => (save.tilt ? 'Tilt to look: on' : 'Tilt to look: off');
+async function toggleTilt() {
+  const b = $('m-tilt'), note = $('m-tiltnote'); if (save.tilt) { save.tilt = false; Look.stop(); store(); b.textContent = tiltText(); note.textContent = ''; return; }
+  save.tilt = true; store(); b.textContent = 'Checking…'; const ok = await Look.ask(); if (!ok) { save.tilt = false; store(); }
+  b.textContent = tiltText(); note.textContent = ok ? 'Tilt or turn your phone in the air to look around.' : 'This app or browser isn’t sharing motion. Try the game in Chrome or Safari. You can still drag to look around after the snap.';
+}
+function openMenu() {
+  modal(el('h2', { textContent: 'How it works' }), el('ul', {}, ...HELP.map(t => el('li', { textContent: t }))),
+    el('button', { id: 'm-go', className: 'big', textContent: 'Back to it', onclick: closeModal }),
+    el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-tilt', textContent: tiltText(), onclick: toggleTilt }), el('p', { id: 'm-tiltnote', className: 'small' }),
+    el('div', { className: 'row' }, el('button', { id: 'm-mute', textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })));
+}
+function openParty() {
+  let n = clamp(save.names.length || 2, 2, 4); const box = el('div', { style: 'display:grid;gap:8px;width:100%' });
+  const draw = () => box.replaceChildren(...Array.from({ length: n }, (_, i) => el('input', { id: 'name-' + i, maxLength: 12, placeholder: `Player ${i + 1}`, value: save.names[i] || '', autocomplete: 'off', oninput: e => (save.names[i] = e.target.value) })));
+  const more = el('button', { id: 'p-more', textContent: 'Add player', onclick: () => { n = Math.min(4, n + 1); draw(); } }), less = el('button', { id: 'p-less', textContent: 'Remove', onclick: () => { n = Math.max(2, n - 1); draw(); } });
+  draw(); modal(el('h2', { textContent: 'Who’s flying?' }), el('p', { textContent: 'Take turns, one throw each, on a brand new course.' }), box, el('div', { className: 'row' }, less, more), el('button', { id: 'p-go', className: 'big', textContent: 'Pick a world', onclick: () => { save.names = Array.from({ length: n }, (_, i) => (save.names[i] || '').trim()); store(); closeModal(); openWorlds(at => startRound(at, save.names.map((x, i) => x || `Player ${i + 1}`))); } }));
+}
+function openCode() {
+  const inp = el('input', { id: 'codein', placeholder: 'WING-…', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false }), err = el('p', { className: 'err' }); inp.oninput = () => (err.textContent = '');
+  const go = () => { const c = S.readCode(inp.value); if (!c) { err.textContent = 'That code doesn’t look right. Paste the whole message your friend sent.'; return; } closeModal(); startRound(c, ['You'], c); };
+  inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+  modal(el('h2', { textContent: 'Beat a friend' }), el('p', { textContent: 'Paste the challenge they sent. You’ll get the same islands and the same wind.' }), inp, err, el('button', { id: 'c-go', className: 'big', textContent: 'Take the challenge', onclick: go }), el('button', { id: 'c-no', textContent: 'Not now', onclick: closeModal }));
+}
+
+/* ---------- buttons ---------- */
+
+const on = (id, fn) => ($(id).onclick = e => { A.wake(); A.sfx.tick(); fn(e); });
+on('daily', () => startRound(daily(), ['You'])); on('fresh', () => openWorlds(at => startRound(at, ['You']))); on('boards', openBoards); on('track', openTrack); on('dboards', openBoards); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('looks', () => openLocker('pilot')); on('menu', openMenu);
+on('resume', () => { const s = save.round, w = s.world ?? 0, classic = s.classic ?? s.world === undefined; setCourse({ seed: s.seed, world: w, classic }); clearWrecks(); R = { seed: s.seed, world: w, classic, rival: s.rival, ...(s.level && levelAt(s.level.w, s.level.n) ? { level: s.level } : {}), players: s.players.map(p => ({ ...p, build: s.level && levelAt(s.level.w, s.level.n)?.build ? loaner(levelAt(s.level.w, s.level.n)) : okBuild(p.build) ? p.build : { ...DEFAULT } })) }; turn = s.turn; if (S.cardDone(me().card)) turn = Math.max(0, nextTurn()); yaw = course.islands[0].a; openShop(); });
+on('toaim', () => { if (save.tilt && !Look.working()) Look.start(); openAim(false); }); on('rebuild', openShop); on('rnext', () => advance(false)); on('rbuild', () => advance(true));
+on('again', () => R.level ? startLevel(R.level.w, R.level.n) : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
+on('copy', async () => { const t = challenge(); if (SITE && navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); $('copy').textContent = 'Copied. Paste it to a friend'; } catch { $('copytext').hidden = false; $('copytext').value = t; $('copytext').select(); $('copy').textContent = 'Select and copy the text below'; } });
+$('act').addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); act(); });
+
+// After a quick steering flick, browsers swallow the click of the next tap. So buttons
+// answer to the finger lifting, and the browser's own late click is dropped.
+let held = null, answered = -1e9;
+document.addEventListener('pointerdown', e => { held = e.pointerType === 'mouse' ? null : e.target.closest?.('button') || null; }, true);
+document.addEventListener('pointerup', e => {
+  const b = held; held = null; if (!b || !b.isConnected) return; const r = b.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+  answered = performance.now(); b.click();
+}, true);
+document.addEventListener('pointercancel', () => (held = null), true);
+document.addEventListener('click', e => { if (e.isTrusted && e.detail && performance.now() - answered < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+/* ---------- touch and keys ---------- */
+
+let ptr = null; const RAD = 66;
+canvas.addEventListener('pointerdown', e => {
+  A.wake(); if (ptr) return; try { canvas.setPointerCapture(e.pointerId); } catch {}
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, nx: e.clientX, ny: e.clientY, t: performance.now(), look: screen === 'fly' && sim && !steerable(), orbit, yaw, spin };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!ptr || e.pointerId !== ptr.id) return; const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y; ptr.nx = e.clientX; ptr.ny = e.clientY; if (Math.hypot(dx, dy) > 12) ptr.moved = true;
+  if (ptr.look && screen === 'fly') { dragX = clamp(-dx * 0.011, -3.1, 3.1); dragY = clamp(dy * 0.006, -0.75, 0.9); return; }
+  if (screen === 'result') { orbit = ptr.orbit - dx * 0.01; return; }
+  if (screen === 'shop') { spin = ptr.spin + dx * 0.012; spinV = (e.clientX - ptr.lx) * 0.012; ptr.lx = e.clientX; }
+  if (screen === 'aim') { const o = pull; yaw = clamp(ptr.yaw - (dx / Math.min(W, 520)) * 1.25, -1, 1); pull = clamp((dy - 14) / (Math.min(H, 900) * 0.3), 0, 1); if (Math.abs(pull - o) > 0.02) A.sfx.creak(pull); if (pull > 0.12) hint(''); }
+  if (screen === 'fly' && steerable()) {
+    let k = Math.hypot(dx, dy) / RAD; if (k > 1) { ptr.x = e.clientX - dx / k; ptr.y = e.clientY - dy / k; }
+    input.x = clamp((e.clientX - ptr.x) / RAD, -1, 1); input.y = clamp(-(e.clientY - ptr.y) / RAD, -1, 1);
+    const s = $('stick'); s.classList.add('on'); s.style.transform = `translate(${ptr.x}px,${ptr.y}px)`; s.firstElementChild.style.transform = `translate(${input.x * RAD * 0.8}px,${-input.y * RAD * 0.8}px)`;
+  }
+});
+const up = e => {
+  if (!ptr || e.pointerId !== ptr.id) return; const was = ptr; ptr = null;
+  // a quick tap in the air is the dive; a drag was only a look around
+  if (was.look) { if (e.type === 'pointerup' && !was.moved && performance.now() - was.t < 350) act(); return; }
+  $('stick').classList.remove('on'); input.x = input.y = 0;
+  if (screen === 'aim') { if (e.type !== 'pointercancel' && pull > 0.04) fire(); else pull = 0; }
+};
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+addEventListener('keydown', e => {
+  if (!$('modal').hidden) { if (e.key === 'Escape') closeModal(); return; } if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; keys[e.key] = 1;
+  if (e.key === ' ' && (screen === 'fly' || screen === 'aim')) { e.preventDefault(); if (e.repeat) return; A.wake(); if (screen === 'fly') act(); }
+});
+addEventListener('keyup', e => { keys[e.key] = 0; if (e.key === ' ' && screen === 'aim' && pull > 0.04) fire(); });
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+/* ---------- map and labels ---------- */
+
+const mapC = $('map').getContext('2d'), LAND = ['#ffe6a8', '#ffffff', '#5a3a38', '#ffd6ea', '#a85a3a', '#7f8c5a', '#6c50c4', '#e4e6ee'];
+function drawMap() {
+  const x = mapC, n = 208, away = sim && (screen === 'fly' || screen === 'result') ? Math.hypot(sim.x - rig.x, sim.z - rig.z) : 0, M = moodOf(course); mapRange = lerp(mapRange, Math.max(345, away * 1.18 + 60), 0.08); const k = 176 / mapRange, zs = Math.max(0.45, 345 / mapRange); x.fillStyle = M.mode === 2 ? M.deep : M.sea; x.fillRect(0, 0, n, n); const X = q => n / 2 + q * k, Y = q => n - 20 + q * k;
+  if (R) { const a = screen === 'fly' && sim ? sim.yaw : yaw, o = screen === 'fly' && sim ? sim : rig; x.fillStyle = '#ffffff30'; x.beginPath(); x.moveTo(X(o.x), Y(o.z)); x.arc(X(o.x), Y(o.z), 190, a - Math.PI / 2 - 0.13, a - Math.PI / 2 + 0.13); x.fill(); }
+  for (const t of course.thermals) if (!t.smoke) { x.strokeStyle = '#ffffffb0'; x.lineWidth = 2.5; x.beginPath(); for (let i = 0; i < 40; i++) { const a = i * 0.32, r = (i / 40) * t.r * k * 1.25; x.lineTo(X(t.x) + Math.cos(a) * r, Y(t.z) + Math.sin(a) * r); } x.stroke(); }
+  for (const I of course.far) { x.fillStyle = LAND[course.world]; x.beginPath(); x.arc(X(I.x), Y(I.z), I.R * 0.7 * k, 0, 7); x.fill(); if (save.planes[planeKey(I.far)]) { x.fillStyle = '#ffd23f'; x.strokeStyle = '#0b3344'; x.lineWidth = 2; x.beginPath(); x.arc(X(I.x), Y(I.z), 5, 0, 7); x.fill(); x.stroke(); } }
+  for (const I of course.islands) { const [ix, iz] = S.targetCentre(I, time), b = R ? me().card.best[I.i] : 0, mv = !!I.T.moving, r = (mv ? 8 : I.type === 'volcano' ? 17 : 11) * zs; x.fillStyle = mv ? '#12304a' : LAND[course.world]; x.beginPath(); x.ellipse(X(ix), Y(iz), r * (mv ? 1.5 : 1), r * (mv ? 0.8 : 1), I.a, 0, 7); x.fill(); x.fillStyle = b === 100 ? '#ffd23f' : b ? '#ff9d3f' : '#ef3e2c'; x.beginPath(); x.arc(X(ix), Y(iz), 6 * zs, 0, 7); x.fill(); x.lineWidth = 2 * zs; x.strokeStyle = '#fff'; x.stroke(); }
+  course.sky.balloons.forEach((b, i) => { if (sim?.hits['p' + i] && screen !== 'aim') return; x.fillStyle = { boost: '#ff6a4c', lift: '#5fdc7c', thread: '#6cb8ff', star: '#ffd23f' }[b.kind]; x.strokeStyle = '#0b3344'; x.lineWidth = 1.5; x.beginPath(); x.arc(X(b.x), Y(b.z), 4.5, 0, 7); x.fill(); x.stroke(); });
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(X(0), Y(0), 6, 0, 7); x.fill();
+  if (sim && screen !== 'shop' && screen !== 'aim') { x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); for (const p of path) x.lineTo(X(p.x), Y(p.z)); x.stroke(); x.fillStyle = '#ef3e2c'; x.beginPath(); x.arc(X(sim.x), Y(sim.z), 6, 0, 7); x.fill(); x.stroke(); }
+}
+const path = []; let labels = [];
+function makeLabels() { labels = [...course.islands, ...course.far].map(I => { const s = el('small'), e = el('div', { className: 'lab' }, I.name, s); e.style.display = 'none'; return { I, e, s }; }); $('labels').replaceChildren(...labels.map(l => l.e)); }
+function labelText() { for (const l of labels) { const b = l.I.T ? me().card.best[l.I.i] : 0; l.e.className = l.I.T ? 'lab s' + b : 'lab' + (save.planes[planeKey(l.I.far)] ? ' s50' : ''); l.b = b; } }
+const pv = V(0, 0, 0), HI = { sandbar: 12, whale: 13, mesa: 30, arch: 23, volcano: 33, lighthouse: 32, duck: 19, needle: 33, gap: 33, bowl: 21, mill: 33, ship: 33 };
+function placeLabels() {
+  const vis = R && (screen === 'aim' || (screen === 'fly' && sim && sim.phase === 'fly'));
+  const list = [];
+  for (const l of labels) {
+    const [x, z] = l.I.T ? S.targetCentre(l.I, time) : [l.I.x, l.I.z], o = sim && screen === 'fly' ? sim : rig, d = Math.hypot(x - o.x, z - o.z); pv.set(x, l.I.T ? HI[l.I.type] : 22, z).project(camera);
+    const ok = vis && pv.z < 1 && Math.abs(pv.x) < 1.02 && Math.abs(pv.y) < 1.05 && (l.I.T ? screen === 'aim' || (d > 55 && d < 420) : screen === 'fly' && d < 460 && d > 70); l.e.style.display = ok ? '' : 'none'; if (!ok) continue;
+    const t = screen === 'aim' ? `${Math.round(d)} m${l.b ? `, ${l.b} points` : ''}` : `${Math.round(d)} m${!l.I.T && save.planes[planeKey(l.I.far)] ? ', your plane' : ''}`; if (l.t !== t) { l.s.textContent = l.t = t; l.w = l.e.offsetWidth; l.h = l.e.offsetHeight + 6; }
+    list.push({ l, x: (pv.x * 0.5 + 0.5) * W, y: (0.5 - pv.y * 0.5) * H, d });
+  }
+  // the nearer label keeps its place; others step aside, and none hide behind the score or map
+  const huds = [...document.querySelectorAll('.score,.right')].map(e => e.getBoundingClientRect()), set = [];
+  const hits = (a, r) => a.x + a.w / 2 > r.left - 4 && a.x - a.w / 2 < r.right + 4 && a.y > r.top - 2 && a.y - a.h < r.bottom + 2;
+  list.sort((a, b) => a.d - b.d);
+  list.forEach((a, i) => {
+    a.w = a.l.w; a.h = a.l.h; a.x = clamp(a.x, a.w / 2 + 6, W - a.w / 2 - 6); const y0 = a.y;
+    const free = y => { a.y = y; return y - a.h > 2 && ![...huds, ...set].some(r => hits(a, r)); };
+    const spots = [y0, ...set.flatMap(r => [r.top - 3, r.bottom + a.h + 3]), ...huds.map(r => r.bottom + a.h + 4)].sort((p, q) => Math.abs(p - y0) - Math.abs(q - y0));
+    a.y = spots.find(free) ?? y0; set.push({ left: a.x - a.w / 2, right: a.x + a.w / 2, top: a.y - a.h, bottom: a.y });
+    a.l.e.style.transform = `translate(-50%,-100%) translate(${a.x.toFixed(1)}px,${(a.y - 6).toFixed(1)}px)`; a.l.e.style.zIndex = 9 - i;
+  });
+}
+
+/* ---------- camera and frame ---------- */
+
+const eye = V(0, 30, 20), look = V(0, 10, -40), wantEye = V(0, 0, 0), wantLook = V(0, 0, 0), focus = V(0, 0, 0), tmp = V(0, 0, 0), tip = V(0, 0, 0), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), UP = V(0, 1, 0);
+let acc = 0, last = performance.now(), titleA = 0; const DT = 1 / 120, portrait = () => W < H;
+const fwd = (a, out = tmp) => out.set(Math.sin(a), 0, -Math.cos(a));
+
+function pose(dt) {
+  if (screen === 'title' || !R) { titleA += dt * 0.09; const cx = 10, cz = -165, r = 74; glider.position.set(cx + Math.sin(titleA) * r, 33 + Math.sin(titleA * 5) * 2, cz + Math.cos(titleA) * r); glider.rotation.set(0.05 + Math.sin(titleA * 5) * 0.06, titleA - Math.PI / 2 , 0.28 + Math.sin(titleA * 7) * 0.07); glider.animate(time, dt, { x: Math.sin(titleA * 9) * 0.4, y: 0 }, 22); return; }
+  if (screen === 'shop') { if (!ptr) { spin += (0.45 + spinV * 20) * dt; spinV *= Math.exp(-dt * 3); } glider.position.set(rig.x, rig.y + 1.7 + Math.sin(time * 1.6) * 0.08, rig.z); glider.rotation.set(0.12, spin, 0.1); glider.animate(time, dt, { x: 0, y: 0 }, 5); sling.stretch(V(0, 0.1, 0.35)); return; }
+  if (screen === 'aim') {
+    fwd(yaw); const back = 0.5 + pull * 2.9; glider.position.set(rig.x - tmp.x * back, rig.y + 0.25 - pull * 0.95, rig.z - tmp.z * back); glider.rotation.set(0.12 + pull * 0.3, -yaw, 0); glider.animate(time, dt, { x: 0, y: pull * 1.5 }, 6 + pull * 6);
+    sling.rotation.y = -yaw; sling.stretch(V(0, 0.2 - pull * 0.95, back + 0.75)); return;
+  }
+  if (!sim) return;
+  if (sim.phase === 'fly') { glider.position.set(sim.x, sim.y, sim.z); glider.rotation.set(sim.gamma + 0.06, -sim.yaw, -sim.bank * 1.1); }
+  else if (sim.phase === 'drop') { glider.position.set(sim.x, sim.y, sim.z); const e = 1 - Math.exp(-dt * 8); glider.rotation.x *= 1 - e; glider.rotation.z *= 1 - e; }
+  else if (sim.phase === 'tumble') { glider.position.set(sim.x, sim.y + 0.3, sim.z); glider.rotation.x -= dt * (sim.skips ? 0 : 5.5); if (sim.skips) glider.rotation.x = clamp(sim.vy * 0.05, -0.4, 0.4); glider.rotation.z *= Math.exp(-dt * 4); }
+  else if (sim.phase === 'slide') { glider.position.set(sim.x, sim.y + 0.28, sim.z); settleRot(dt, 9); glider.rotation.y += Math.hypot(sim.vx, sim.vz) * dt * 0.12; }
+  else if (screen === 'fly' || screen === 'result') {
+    if (lastResult?.wet) { glider.position.y = course.world === 3 ? Math.max(-6, glider.position.y - dt * 3) : DUSTY.includes(course.world) ? Math.max(-0.35, glider.position.y - dt * 0.3) : -0.12 + Math.sin(time * 1.7) * 0.1; settleRot(dt, 4); glider.rotation.z = Math.sin(time * 1.1) * 0.12; } 
+    else if (!sim.p.nose.stick && glider.parent === scene) { glider.position.y = sim.y + 0.28; settleRot(dt, 9); }
+  }
+  recoil *= Math.exp(-dt * 5); sling.stretch(V(0, 0.2 + Math.sin(recoil * 30) * recoil * 0.3, 0.3 - Math.cos(recoil * 34) * recoil * 1.3));
+  glider.animate(time, dt, input, sim.phase === 'rest' ? 0 : Math.hypot(sim.vx, sim.vy, sim.vz));
+}
+function settleRot(dt, k) { const e = 1 - Math.exp(-dt * k); glider.rotation.x = Math.atan2(Math.sin(glider.rotation.x), Math.cos(glider.rotation.x)); glider.rotation.x += (0 - glider.rotation.x) * e; glider.rotation.z += (0.1 - glider.rotation.z) * e; }
+
+function shoot(dt) {
+  let stiff = 6, wantFov = portrait() ? 64 : 50, wl = 0, wx = 0; const land = !portrait() && H < 600;
+  if (screen === 'title' || !R) { const a = titleA + (portrait() ? 0.45 : 0.5); wantEye.copy(glider.position).add(tmp.set(Math.sin(titleA) * 4.6 + Math.cos(titleA) * 5.6, 1.5, Math.cos(titleA) * 4.6 - Math.sin(titleA) * 5.6)); wantLook.copy(glider.position); stiff = 60; wl = portrait() ? 0.02 : land ? 0.2 : 0; wantFov = portrait() ? 58 : 46; }
+  else if (screen === 'shop') { const d = portrait() ? 6.6 + Math.max(0, sheet - 0.2) * 24 : 6; fwd(yaw); wantEye.set(rig.x - tmp.x * d, rig.y + 2.9, rig.z - tmp.z * d); wantLook.set(rig.x, rig.y + 1.55, rig.z); wl = land ? 0 : sheet; wx = land ? 0.24 : 0; }
+  else if (screen === 'aim') { fwd(yaw); const d = 10 + pull * 4.4; wantEye.set(rig.x - tmp.x * d, rig.y + 4.1 + pull * 0.7, rig.z - tmp.z * d); wantLook.set(rig.x + tmp.x * 40, rig.y - 2.5, rig.z + tmp.z * 40); stiff = 11; wantFov += pull * 5; wl = portrait() ? 0.17 : 0.04; }
+  else if (screen === 'done') { orbit += dt * 0.1; wantEye.set(Math.sin(orbit) * 90, 62, -150 + Math.cos(orbit) * 150); wantLook.set(0, 8, -165); stiff = 1.6; wl = portrait() ? 0.26 : 0; }
+  else if (sim && sim.phase !== 'rest') {
+    if (sim.phase === 'fly') { const da = Math.atan2(Math.sin(sim.yaw - camYaw), Math.cos(sim.yaw - camYaw)); camYaw += da * (1 - Math.exp(-dt * 5)); } else camYaw += clamp(Math.atan2(Math.sin(Math.atan2(sim.vx, -sim.vz) - camYaw), Math.cos(Math.atan2(sim.vx, -sim.vz) - camYaw)), -1, 1) * dt * 1.5;
+    fwd(camYaw); const loose = sim.onThread ? 0 : 1, sp = clamp((sim.v - 15) / 30, 0, 1), d = 7.4 + loose * 2.2, g = clamp(sim.gamma, -0.9, 0.6);
+    wantEye.set(sim.x - tmp.x * d, sim.y + 2.7 + loose * 1.5 - g * 2.4, sim.z - tmp.z * d); wantLook.set(sim.x + tmp.x * 9, sim.y + g * 5 - 0.4 - loose * 1.6, sim.z + tmp.z * 9); stiff = 16; wantFov += calm ? 0 : sp * 12;
+    // look around: swing the camera about the glider
+    const t = save.tilt ? Look.tilt() : null, e = 1 - Math.exp(-dt * 9); if (!ptr?.look) { const back = Math.exp(-dt * 4); dragX *= back; dragY *= back; }
+    lookX = lerp(lookX, clamp((t?.x || 0) + dragX, -3.1, 3.1), e); lookY = lerp(lookY, clamp((t?.y || 0) + dragY, -0.8, 0.95), e);
+    if (Math.abs(lookX) + Math.abs(lookY) > 0.002) {
+      const side = V(Math.cos(camYaw), 0, Math.sin(camYaw)); q1.setFromAxisAngle(UP, -lookX).multiply(q2.setFromAxisAngle(side, lookY)); focus.set(sim.x, sim.y, sim.z);
+      wantEye.sub(focus).applyQuaternion(q1).add(focus); wantLook.sub(focus).applyQuaternion(q1).add(focus);
+    }
+    orbit = Math.atan2(wantEye.x - sim.x, wantEye.z - sim.z);
+  } else if (sim) { if (!ptr) orbit += dt * 0.22; const d = 10.5; glider.getWorldPosition(focus); wantEye.set(focus.x + Math.sin(orbit) * d, focus.y + 5.2, focus.z + Math.cos(orbit) * d); wantLook.copy(focus); stiff = 3; wl = portrait() ? 0.11 : 0; }
+  const h = S.ground(course, wantEye.x, wantEye.z, time).h; wantEye.y = Math.max(wantEye.y, Math.max(h, 0) + 1.4);
+  const k = 1 - Math.exp(-dt * stiff); eye.lerp(wantEye, k); look.lerp(wantLook, k); fov = lerp(fov, wantFov, 1 - Math.exp(-dt * 4)); lift = lerp(lift, wl, 1 - Math.exp(-dt * 6)); liftX = lerp(liftX, wx, 1 - Math.exp(-dt * 6));
+  camera.position.copy(eye); camera.lookAt(look); shake *= Math.exp(-dt * 7); if (shake > 0.01) { camera.position.x += rnd(shake); camera.position.y += rnd(shake); }
+  camera.fov = fov; camera.setViewOffset(W, H, liftX * W, lift * H, W, H); camera.updateMatrixWorld();
+}
+
+function ribbons() {
+  const flying = sim && (sim.phase !== 'rest') && screen === 'fly';
+  if (flying && sim.phase === 'fly') {
+    glider.updateMatrixWorld(true);
+    if (sim.onThread) { tip.set(0, 0.03, 1.3).applyMatrix4(glider.matrixWorld); const P = thread.pts; if (!P.length) P.push(threadFrom.clone(), tip.clone()); P[P.length - 1].copy(tip); if (P.length < 2 || P[P.length - 2].distanceTo(tip) > 0.9) P.push(tip.clone()); }
+    trails.forEach((t, i) => { t.pts.push(V((i ? 1 : -1) * 1.2, 0.35, 0.1).applyMatrix4(glider.matrixWorld)); if (t.pts.length > 44) t.pts.shift(); });
+    const v = clamp((sim.v - 16) / 24, 0, 1); trails.forEach(t => t.fadeTo(0.15 + v * 0.5));
+  } else trails.forEach(t => { if (t.pts.length) t.pts.shift(); });
+  if (sim && !sim.onThread) { const P = thread.pts, n = P.length; for (let i = 0; i < n; i++) { const p = P[i]; p.y = Math.max(0.05, p.y - (0.03 + 0.1 * Math.sin((i / n) * 3.1)) * 1.2); p.x += Math.sin(i * 0.4 + time * 3) * 0.012; } thread.fadeTo(clamp(1.2 - (sim.t - snapT) * 0.3, 0, 1)); }
+  thread.visible = !!sim && screen !== 'shop' && screen !== 'aim' && screen !== 'title' && screen !== 'done'; trails.forEach(t => (t.visible = thread.visible)); if (thread.visible) { thread.draw(camera); trails.forEach(t => t.draw(camera)); }
+}
+let snapT = 0, meter = -1, meterNote = null; const m4 = new THREE.Matrix4();
+function preview() {
+  dots.visible = screen === 'aim' && pull > 0.04; if (!dots.visible) return;
+  const s = S.launch(me().build, course, round(), yaw, pull, time); for (let i = 0; i < 14; i++) { for (let k = 0; k < 9; k++) S.step(s, { x: 0, y: 0 }, DT); const z = 1 - i * 0.045; dots.setMatrixAt(i, m4.makeScale(z, z, z).setPosition(s.x, s.y, s.z)); } dots.instanceMatrix.needsUpdate = true;
+}
+function shadowDisc() {
+  const on = sim && screen === 'fly' && sim.phase !== 'rest'; drop.visible = !!on; if (!on) return; const e = 0.6, g = (x, z) => Math.max(0, S.ground(course, x, z, time).h), h = g(sim.x, sim.z), hy = sim.y - h;
+  tmp.set(g(sim.x - e, sim.z) - g(sim.x + e, sim.z), 2 * e, g(sim.x, sim.z - e) - g(sim.x, sim.z + e)).normalize(); drop.quaternion.setFromUnitVectors(V(0, 0, 1), tmp); drop.position.set(sim.x, h + 0.12, sim.z).addScaledVector(tmp, 0.05); drop.scale.setScalar(1.5 + clamp(hy * 0.05, 0, 2)); drop.material.uniforms.o.value = clamp(1.15 - hy * 0.012, 0.4, 0.9);
+}
+
+const gust = () => (sim && screen === 'fly' ? S.windAt(course, sim.turn, sim.phase === 'rest' ? 0 : sim.age) : course.winds[R ? Math.min(round(), 7) : 0]);
+let puffs = 0;
+function frame(real) {
+  let dt = real; if (slowmo > 0) { slowmo -= real; dt = real * 0.22; }
+  if (!$('modal').hidden && screen === 'fly') dt = 0;
+  if (sim && sim.phase !== 'rest' && screen === 'fly') {
+    const tl = TRAIL_LOOK[save.trail]; if (tl?.puff && sim.phase === 'fly') for (puffs += dt * 60 * tl.rate * 0.55; puffs >= 1; puffs--) { const back = Math.random() * 0.05; world.fx.emit(1, () => ({ x: sim.x - sim.vx * (0.05 + back) + rnd(1.1), y: sim.y - sim.vy * (0.05 + back) + rnd(0.5), z: sim.z - sim.vz * (0.05 + back) + rnd(1.1), vx: rnd(1), vy: (tl.rise || 0) + rnd(0.8), vz: rnd(1), g: tl.fall || 0, drag: 0.8, size: tl.size, grow: tl.grow, max: 1.1 + Math.random() * 0.6, a: 0.85, heart: tl.heart, c: tl.puff[Math.floor(Math.random() * tl.puff.length)] })); }
+    if (sim.fizz > 0 && !sim.onThread) world.fx.emit(2, () => ({ x: sim.x - sim.vx * 0.05, y: sim.y, z: sim.z - sim.vz * 0.05, vx: -sim.vx * 0.2 + rnd(3), vy: rnd(3), vz: -sim.vz * 0.2 + rnd(3), g: 3, size: 0.3, grow: 0.5, max: 0.6, a: 0.85, c: Math.random() > 0.5 ? '#ffffff' : '#ffe3a8' }));
+    if (steerable() && !ptr) { const kx = (keys.ArrowRight || keys.d || 0) - (keys.ArrowLeft || keys.a || 0), ky = (keys.ArrowUp || keys.w || 0) - (keys.ArrowDown || keys.s || 0); input.x = lerp(input.x, kx, 0.18); input.y = lerp(input.y, ky, 0.18); }
+    acc += dt; let n = 0; while (acc >= DT && n++ < 24) { acc -= DT; S.step(sim, input, DT); if (sim.onThread) snapT = sim.t; time = sim.t; while (sim.events.length) react(sim.events.shift()); if (sim.phase === 'rest') break; }
+    $('spool').querySelector('i').style.transform = `scaleX(${sim.threadLeft / sim.threadMax})`; $('spool').className = sim.threadLeft < sim.threadMax * 0.28 ? 'low' : ''; if (!path.length || Math.hypot(path[path.length - 1].x - sim.x, path[path.length - 1].z - sim.z) > 3) path.push({ x: sim.x, z: sim.z });
+  } else time += dt;
+  if (screen === 'aim') { path.length = 0; if (!ptr) { yaw = clamp(yaw + ((keys.ArrowRight || 0) - (keys.ArrowLeft || 0)) * real * 0.7, -1, 1); if (keys[' ']) pull = Math.min(1, pull + real * 0.6); } }
+  A.air(sim && screen === 'fly' && sim.phase === 'fly' ? sim.v : 0);
+  pose(dt); shoot(real || 0.001); glider.getWorldPosition(focus); if (screen === 'done') focus.set(0, 5, -165); else if (sim && screen === 'fly') focus.y *= 0.6;
+  world.update(time, dt, camera, focus); if (course) sock.blow(gust(), time); if (course.swirl) world.setWind(gust());
+  ribbons(); preview(); shadowDisc(); placeLabels();
+  for (const t of world.targets) t.beam.material.uniforms.o.value = R && screen !== 'done' ? (me().card.best[t.I.i] === 100 || (R.level && level().kind !== 'score' && !(level().kind === 'target' && level().isl === t.I.i)) ? 0 : screen === 'result' ? 0.2 : 1) : 0;
+  if (sim && (screen === 'fly' || screen === 'result')) {
+    const d = Math.round(Math.hypot(sim.x - rig.x, sim.z - rig.z)), best = save.rec.far; if (meter !== d) { meter = d; $('dnow').textContent = `${d} m`; }
+    if (screen === 'fly' && sim.phase !== 'rest') {
+      if (!beaten && best > 0 && d > best && R.players.length === 1) { beaten = true; if (best > 100) { shout('New record!'); A.sfx.ring(); } }
+      const t = beaten ? 'Longest flight yet' : best && R.players.length === 1 ? `Best ${best} m` : ''; if (meterNote !== t) $('dbest').textContent = meterNote = t; $('dist').className = beaten ? 'record' : '';
+    }
+  }
+  for (const g of parked) g.visible = g.position.distanceTo(camera.position) < 300;
+  if (R && screen !== 'done') { drawMap(); const w = gust(); $('wind').firstElementChild.style.transform = `rotate(${w.angle - (screen === 'fly' ? camYaw + lookX : yaw)}rad)`; }
+  if (window.scrapwing.quiet) return;
+  if (quality < 4) { composer.render(real); watchdog(); } else renderer.render(scene, camera);
+}
+function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = now; if (window.scrapwing.still) return; pace(ms); frame(Math.min(0.05, ms / 1000)); }
+
+addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) A.air(0); });
+// A small handle for automated checks.
+window.scrapwing = { still: false, frame, S, startLevel, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
+try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch {}
+openTitle(); shoot(5); requestAnimationFrame(loop);
+// A friend's link opens straight on their challenge.
+const invite = SITE && S.readCode(new URLSearchParams(location.search).get('c') || '');
+if (invite) {
+  history.replaceState(null, '', location.pathname);
+  modal(el('h2', { textContent: 'You’ve been challenged!' }), el('p', { textContent: `Your friend scored ${invite.score} in ${S.WORLDS[invite.world].name}. Same islands, same wind. Can you beat it?` }), el('button', { id: 'i-go', className: 'big', textContent: 'Take the challenge', onclick: () => { closeModal(); startRound(invite, ['You'], invite); } }), el('button', { id: 'i-no', textContent: 'Just look around', onclick: closeModal }));
+}
