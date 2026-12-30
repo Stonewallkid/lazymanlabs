@@ -23,7 +23,7 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 const KEY = 'scrapwing.v1';
 const blankDay = () => ({ day: 0, tPoints: 0, tFar: 0, tFarBuild: [], tBulls: 0, tSkips: 0, tStars: 0 });
 const blankRec = () => ({ ...blankDay(), nick: '', points: 0, far: 0, farBuild: [], bulls: 0, skips: 0, career: 0, day: 0, dayId: 0, stars: 0, owned: null });
-let save = { best: {}, round: null, thrown: 0, mute: false, build: null, names: [], rec: null, seen: 0, planes: {}, tilt: false, levels: {}, peaks: {}, plain: null, pilot: 'frog', trail: 'white' };
+let save = { best: {}, round: null, thrown: 0, mute: false, build: null, names: [], rec: null, seen: 0, planes: {}, tilt: false, flip: false, levels: {}, peaks: {}, plain: null, pilot: 'frog', trail: 'white' };
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 if (!save.rec) { // coming from the first version: old best rounds count towards unlocks
   const old = Object.values(save.best).filter(Number.isFinite); save.rec = { ...blankRec(), points: Math.max(0, ...old), career: old.reduce((a, b) => a + b, 0) }; save.best = {}; save.seen = save.rec.career;
@@ -189,6 +189,7 @@ function drawShop() {
 /* ---------- slingshot ---------- */
 
 function openAim(newOne) {
+  Look.recentre(); lookX = lookY = 0; $('aimtilt').textContent = tiltText();
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
   hint(save.thrown < 2 ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
 }
@@ -459,15 +460,27 @@ function openMove() {
 
 const HELP = ['Eight gliders, six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
 const tiltText = () => (save.tilt ? 'Tilt to look: on' : 'Tilt to look: off');
-async function toggleTilt() {
-  const b = $('m-tilt'), note = $('m-tiltnote'); if (save.tilt) { save.tilt = false; Look.stop(); store(); b.textContent = tiltText(); note.textContent = ''; return; }
-  save.tilt = true; store(); b.textContent = 'Checking…'; const ok = await Look.ask(); if (!ok) { save.tilt = false; store(); }
-  b.textContent = tiltText(); note.textContent = ok ? 'Tilt or turn your phone in the air to look around.' : 'This app or browser isn’t sharing motion. Try the game in Chrome or Safari. You can still drag to look around after the snap.';
+const tiltLabels = () => { for (const id of ['m-tilt', 'aimtilt']) if ($(id)) $(id).textContent = tiltText(); };
+// Runs straight from the tap, with nothing in between, or iPhones say no.
+function toggleTilt() {
+  if (save.tilt && Look.working()) { save.tilt = false; Look.stop(); store(); tiltLabels(); openTilt(); return; }
+  const asked = Look.ask(); openTilt('Asking your phone…');
+  asked.then(ok => { save.tilt = ok; store(); tiltLabels(); if (ok) Look.recentre(); if (!$('modal').hidden && $('t-dot')) openTilt(); });
+}
+const tiltNow = () => { const t = save.tilt ? Look.tilt() : null; return t && save.flip ? { x: -t.x, y: t.y } : t; };
+let dotRun = 0;
+function openTilt(msg) { // shows the phone's own movement, so you can see whether it works
+  const on = save.tilt && Look.working(), r = Look.report(), dot = el('i'), pad = el('div', { id: 't-dot', className: on ? 'on' : '' }, dot), info = el('p', { className: 'small', id: 't-info' }), run = ++dotRun;
+  modal(el('h2', { textContent: 'Tilt to look' }), el('p', { textContent: msg || (on ? 'Tilt your phone. The dot should move with it. In the air, that’s where you’ll look.' : 'Look around in the air by tilting your phone.') }), pad,
+    el('p', { className: 'small', id: 't-why', textContent: msg || on || !r.answer ? '' : Look.why() }), ...(on ? [el('button', { id: 't-flip', textContent: save.flip ? 'Left and right: swapped' : 'Swap left and right', onclick: () => { save.flip = !save.flip; store(); openTilt(); } })] : []),
+    el('button', { id: 't-on', className: on ? '' : 'big', textContent: on ? 'Turn tilt off' : 'Turn tilt on', onclick: toggleTilt }), info, el('button', { id: 't-done', className: on ? 'big' : '', textContent: on ? 'Looks good' : 'Close', onclick: () => { closeModal(); Look.recentre(); } }));
+  for (const id of ['t-on']) $(id).dataset.realtap = 1; if (on) Look.recentre();
+  const tick = () => { if (run !== dotRun || $('modal').hidden || !pad.isConnected) return; const t = tiltNow(), q = Look.report(); if (t) dot.style.transform = `translate(${clamp(t.x / 1.1, -1, 1) * 52}px,${clamp(-t.y / 0.7, -1, 1) * 52}px)`; info.textContent = q.answer ? `Phone says: ${q.answer}. Readings: ${q.count}${q.source ? ` (${q.source})` : ''}.` : ''; requestAnimationFrame(tick); }; tick();
 }
 function openMenu() {
   modal(el('h2', { textContent: 'How it works' }), el('ul', {}, ...HELP.map(t => el('li', { textContent: t }))),
     el('button', { id: 'm-go', className: 'big', textContent: 'Back to it', onclick: closeModal }),
-    el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-tilt', textContent: tiltText(), onclick: toggleTilt }), el('p', { id: 'm-tiltnote', className: 'small' }),
+    el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() }),
     el('div', { className: 'row' }, el('button', { id: 'm-mute', textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })));
 }
 function openParty() {
@@ -488,22 +501,24 @@ function openCode() {
 const on = (id, fn) => ($(id).onclick = e => { A.wake(); A.sfx.tick(); fn(e); });
 on('daily', () => startRound(daily(), ['You'])); on('fresh', () => openWorlds(at => startRound(at, ['You']))); on('boards', openBoards); on('track', openTrack); on('dboards', openBoards); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('looks', () => openLocker('pilot')); on('menu', openMenu);
 on('resume', () => { const s = save.round, w = s.world ?? 0, classic = s.classic ?? s.world === undefined; setCourse({ seed: s.seed, world: w, classic }); clearWrecks(); R = { seed: s.seed, world: w, classic, rival: s.rival, ...(s.level && levelAt(s.level.w, s.level.n) ? { level: s.level } : {}), players: s.players.map(p => ({ ...p, build: s.level && levelAt(s.level.w, s.level.n)?.build ? loaner(levelAt(s.level.w, s.level.n)) : okBuild(p.build) ? p.build : { ...DEFAULT } })) }; turn = s.turn; if (S.cardDone(me().card)) turn = Math.max(0, nextTurn()); yaw = course.islands[0].a; openShop(); });
-on('toaim', () => { if (save.tilt && !Look.working()) Look.start(); openAim(false); }); on('rebuild', openShop); on('rnext', () => advance(false)); on('rbuild', () => advance(true));
+on('toaim', () => openAim(false)); on('aimtilt', () => openTilt());
+// A new visit has to ask the phone again, and the ask must come from a real touch.
+document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', openShop); on('rnext', () => advance(false)); on('rbuild', () => advance(true));
 on('again', () => R.level ? startLevel(R.level.w, R.level.n) : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
 on('copy', async () => { const t = challenge(); if (SITE && navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); $('copy').textContent = 'Copied. Paste it to a friend'; } catch { $('copytext').hidden = false; $('copytext').value = t; $('copytext').select(); $('copy').textContent = 'Select and copy the text below'; } });
 $('act').addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); act(); });
 
 // After a quick steering flick, browsers swallow the click of the next tap. So buttons
 // answer to the finger lifting, and the browser's own late click is dropped.
-let held = null, answered = -1e9;
-document.addEventListener('pointerdown', e => { held = e.pointerType === 'mouse' ? null : e.target.closest?.('button') || null; }, true);
+let held = null, real = null, answered = -1e9; // `real`: a button that needs the browser's own click, pressed just now
+document.addEventListener('pointerdown', e => { const b = e.pointerType === 'mouse' ? null : e.target.closest?.('button'); held = b && !b.dataset.realtap ? b : null; real = b?.dataset.realtap ? b : null; }, true);
 document.addEventListener('pointerup', e => {
   const b = held; held = null; if (!b || !b.isConnected) return; const r = b.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
   answered = performance.now(); b.click();
 }, true);
 document.addEventListener('pointercancel', () => (held = null), true);
-document.addEventListener('click', e => { if (e.isTrusted && e.detail && performance.now() - answered < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('click', e => { if (e.isTrusted && e.detail && performance.now() - answered < 500 && !(real && real.contains(e.target))) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 /* ---------- touch and keys ---------- */
 
@@ -616,7 +631,7 @@ function shoot(dt) {
     fwd(camYaw); const loose = sim.onThread ? 0 : 1, sp = clamp((sim.v - 15) / 30, 0, 1), d = 7.4 + loose * 2.2, g = clamp(sim.gamma, -0.9, 0.6);
     wantEye.set(sim.x - tmp.x * d, sim.y + 2.7 + loose * 1.5 - g * 2.4, sim.z - tmp.z * d); wantLook.set(sim.x + tmp.x * 9, sim.y + g * 5 - 0.4 - loose * 1.6, sim.z + tmp.z * 9); stiff = 16; wantFov += calm ? 0 : sp * 12;
     // look around: swing the camera about the glider
-    const t = save.tilt ? Look.tilt() : null, e = 1 - Math.exp(-dt * 9); if (!ptr?.look) { const back = Math.exp(-dt * 4); dragX *= back; dragY *= back; }
+    const t = tiltNow(), e = 1 - Math.exp(-dt * 9); if (!ptr?.look) { const back = Math.exp(-dt * 4); dragX *= back; dragY *= back; }
     lookX = lerp(lookX, clamp((t?.x || 0) + dragX, -3.1, 3.1), e); lookY = lerp(lookY, clamp((t?.y || 0) + dragY, -0.8, 0.95), e);
     if (Math.abs(lookX) + Math.abs(lookY) > 0.002) {
       const side = V(Math.cos(camYaw), 0, Math.sin(camYaw)); q1.setFromAxisAngle(UP, -lookX).multiply(q2.setFromAxisAngle(side, lookY)); focus.set(sim.x, sim.y, sim.z);
@@ -624,6 +639,10 @@ function shoot(dt) {
     }
     orbit = Math.atan2(wantEye.x - sim.x, wantEye.z - sim.z);
   } else if (sim) { if (!ptr) orbit += dt * 0.22; const d = 10.5; glider.getWorldPosition(focus); wantEye.set(focus.x + Math.sin(orbit) * d, focus.y + 5.2, focus.z + Math.cos(orbit) * d); wantLook.copy(focus); stiff = 3; wl = portrait() ? 0.11 : 0; }
+  if (screen === 'aim') { // a peek around before you pull back
+    const t = tiltNow(), k = 1 - Math.exp(-dt * 9), calmDown = pull > 0.04 || ptr ? 0 : 1; lookX = lerp(lookX, clamp((t?.x || 0) * 0.7, -1.7, 1.7) * calmDown, k); lookY = lerp(lookY, clamp((t?.y || 0) * 0.5, -0.3, 0.5) * calmDown, k);
+    if (Math.abs(lookX) + Math.abs(lookY) > 0.002) { q1.setFromAxisAngle(UP, -lookX).multiply(q2.setFromAxisAngle(V(Math.cos(yaw), 0, Math.sin(yaw)), lookY)); wantLook.sub(wantEye).applyQuaternion(q1).add(wantEye); }
+  }
   const h = S.ground(course, wantEye.x, wantEye.z, time).h; wantEye.y = Math.max(wantEye.y, Math.max(h, 0) + 1.4);
   const k = 1 - Math.exp(-dt * stiff); eye.lerp(wantEye, k); look.lerp(wantLook, k); fov = lerp(fov, wantFov, 1 - Math.exp(-dt * 4)); lift = lerp(lift, wl, 1 - Math.exp(-dt * 6)); liftX = lerp(liftX, wx, 1 - Math.exp(-dt * 6));
   camera.position.copy(eye); camera.lookAt(look); shake *= Math.exp(-dt * 7); if (shake > 0.01) { camera.position.x += rnd(shake); camera.position.y += rnd(shake); }
@@ -685,7 +704,7 @@ function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = 
 
 addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) A.air(0); });
 // A small handle for automated checks.
-window.scrapwing = { still: false, frame, S, startLevel, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
+window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
 try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch {}
 openTitle(); shoot(5); requestAnimationFrame(loop);
 // A friend's link opens straight on their challenge.
