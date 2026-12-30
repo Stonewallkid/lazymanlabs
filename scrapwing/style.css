@@ -72,6 +72,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
 #legends [aria-pressed=true]{color:var(--red)}#legends [aria-pressed=true] i{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--red)}
 #rnews span:first-child:nth-last-child(n+3){font-size:17px}
 
+#badges small{display:block;font-size:13px;font-weight:600;color:#38606e;margin-top:1px}
+.won{background:var(--sun);border-radius:10px;padding:7px 10px;font-weight:900;width:100%}
+.medal{flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;color:#fff;background:#c3d2d7;box-shadow:inset 0 0 0 3px #ffffff80,0 2px 0 #0b334426}.medal svg{width:26px;height:26px}
+.medal.bronze{background:linear-gradient(145deg,#e2a06a,#a9612e)}.medal.silver{background:linear-gradient(145deg,#d3dde4,#7f93a1)}.medal.gold{background:linear-gradient(145deg,#ffdf6a,#d99400)}.medal.ruby{background:linear-gradient(145deg,#ff7a68,#c4261a)}.medal.ice{background:linear-gradient(145deg,#7fe0ee,#1583a8)}.medal.jet{background:linear-gradient(145deg,#5a6b78,#141d24)}.medal.rainbow{background:conic-gradient(#ff5a4c,#ffb02e,#4cc88a,#3c9cf0,#8c5ae0,#ff5a4c)}
+.bscroll{width:100%;max-height:52vh;overflow-y:auto;touch-action:pan-y;display:grid;gap:12px;align-content:start}.bscroll h3{margin:4px 0 0;font:400 22px/1.1 Knewave,"Arial Black",sans-serif}
+.ladders{list-style:none;margin:0;padding:0;display:grid;gap:5px;text-align:left}.ladders li{display:flex;gap:11px;align-items:center;background:#eef5f6;border-radius:13px;padding:8px 11px}
+.ladders div{flex:1;display:grid;gap:3px;line-height:1.2}.ladders small{font-size:13px;color:#38606e}.ladders s{display:block;height:7px;border-radius:7px;background:#d3e2e6;overflow:hidden}.ladders s i{display:block;height:100%;border-radius:7px;background:var(--teal)}.ladders em{font-style:normal;font-size:14px;font-weight:800;color:#38606e;font-variant-numeric:tabular-nums}
+.feats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.card .feats button{display:grid;justify-items:center;align-content:start;gap:6px;padding:10px 4px;font-size:13px;line-height:1.15;box-shadow:none;background:#eef5f6;color:#4a6a75;touch-action:pan-y}.card .feats .got{background:#fff1bf;color:var(--ink)}
+
 /* one screen at a time */
 #hud,#menu,#title,#shop,#aimbar,#flight,#result,#done,#load{display:none}
 [data-screen=load] #load,[data-screen=title] #title,[data-screen=shop] #shop,[data-screen=result] #result,[data-screen=done] #done,[data-screen=fly] #flight{display:flex}
@@ -84,7 +93,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
 #title>*{pointer-events:auto}
 .top p{color:#fff;font-size:17px;font-weight:800;max-width:19em;margin:22px auto 0;text-shadow:0 1px 8px #06243aaa,0 0 2px #06243a99;text-wrap:balance}
 .acts{width:min(100%,420px);display:grid;gap:10px}
-.acts .row button{font-size:15px;padding:8px 6px}
+.acts .row button{font-size:15px;padding:6px 4px;line-height:1.1}
 #dailynote{color:#fff;font-size:15px;font-weight:800;text-shadow:0 1px 8px #06243acc,0 0 2px #06243a}
 
 #hud{position:fixed;inset:calc(var(--t) + 12px) 12px auto 12px;justify-content:space-between;align-items:flex-start;pointer-events:none;color:#fff}

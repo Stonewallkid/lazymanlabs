@@ -1,4 +1,4 @@
-// Looking around: tilt the phone where the browser allows it, or drag.
+// Tilting the phone: leaning it steers, then once the thread is gone it looks around.
 import * as THREE from 'three';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -24,12 +24,22 @@ const onMotion = ev => { // last resort: add up how fast the phone is turning
   const t = ev.timeStamp || performance.now(), dt = clamp((t - last) / 1000, 0, 0.1); last = t; source = ev.type; count++;
   w.set(r.beta || 0, r.gamma || 0, r.alpha || 0); const speed = w.length() * DEG; if (speed > 0.02) raw.multiply(step.setFromAxisAngle(w.normalize(), speed * dt)); settle(raw);
 };
-export const recentre = () => { centred = !!source; if (source) { base.copy(now); smooth.copy(now); } };
+export const recentre = () => { centred = !!source; if (source) { base.copy(now); smooth.copy(now); stance(base, lean0); } };
+// How the phone is being held, measured against gravity: is its right edge low, is its back facing up?
+const right = new THREE.Vector3(), back = new THREE.Vector3(), lean0 = { roll: 0, nose: 0 }, lean1 = { roll: 0, nose: 0 };
+function stance(q, out) { right.set(1, 0, 0).applyQuaternion(q); back.set(0, 0, -1).applyQuaternion(q); out.roll = -Math.asin(clamp(right.y, -1, 1)); out.nose = Math.asin(clamp(back.y, -1, 1)); return out; }
+const steady = () => { const t = performance.now(), dt = Math.min(100, t - readAt); readAt = t; smooth.slerp(now, 1 - Math.exp(-dt / 70)); };
+const soft = (a, full) => { const m = Math.max(0, Math.abs(a) - 0.045) / full; return Math.sign(a) * Math.min(1, m); };
+export function steer() { // right edge down turns right; tipping the top towards you climbs
+  if (!source) return null; if (!centred) recentre(); steady();
+  if (source === 'devicemotion') { rel.copy(base).invert().multiply(smooth); return { x: soft(2 * (rel.y - rel.z), 0.3), y: soft(2 * rel.x, 0.28) }; }
+  stance(smooth, lean1); return { x: soft(lean1.roll - lean0.roll, 0.3), y: soft(lean1.nose - lean0.nose, 0.28) };
+}
 export const working = () => !!source;
 export const report = () => ({ answer, count, source });
 export function tilt() { // where the phone points now, compared with where it pointed last time we centred
   if (!source) return null; if (!centred) recentre();
-  const t = performance.now(), dt = Math.min(100, t - readAt); readAt = t; smooth.slerp(now, 1 - Math.exp(-dt / 70)); // steadies a shaky hand
+  steady(); // calms a shaky hand
   rel.copy(base).invert().multiply(smooth); v.set(0, 0, -1).applyQuaternion(rel);
   const x = Math.atan2(v.x, -v.z), y = Math.asin(clamp(v.y, -1, 1)), dead = a => Math.sign(a) * Math.max(0, Math.abs(a) - 0.03);
   return { x: clamp(dead(x) * 2.6, -2.9, 2.9), y: clamp(dead(y) * 1.7, -0.75, 0.9) };

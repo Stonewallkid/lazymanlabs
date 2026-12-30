@@ -12,6 +12,8 @@ export const BOARDS = [
   { id: 'far', name: 'Distance', field: 'far', today: 'tFar', build: ['farBuild', 'tFarBuild'], unit: ' m', blurb: 'Longest single flight, wet or dry.' },
   { id: 'bulls', name: 'Bullseyes', field: 'bulls', today: 'tBulls', unit: '', blurb: 'Red centres hit.' },
   { id: 'stars', name: 'Stars', field: 'stars', today: 'tStars', unit: '', blurb: 'Stars won in the levels.' },
+  { id: 'total', name: 'Total km', field: 'total', scale: 1000, unit: ' km', blurb: 'Every flight added together.' },
+  { id: 'badges', name: 'Badges', field: 'badges', unit: '', blurb: 'Badges earned.' },
   { id: 'skips', name: 'Skips', field: 'skips', today: 'tSkips', unit: '', blurb: 'Most water skips in one throw.' },
 ];
 export const boardsFor = period => BOARDS.filter(b => b[period === 'today' ? 'today' : 'field']);
