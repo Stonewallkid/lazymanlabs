@@ -384,7 +384,12 @@ function challenge() {
 /* ---------- title and dialogs ---------- */
 
 function openTitle() {
-  R = null; turn = 0; sim = null; const q = save.round, [w, n] = q?.level ? [q.level.w, q.level.n] : nextUp(), D = daily(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0; setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(); show('title'); world.streaks(0.5);
+  R = null; turn = 0; sim = null; const [w, n] = upNext(); setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(); show('title'); world.streaks(0.5); drawTitle();
+}
+const upNext = () => (save.round?.level ? [save.round.level.w, save.round.level.n] : nextUp());
+// Also runs when saved progress arrives from the scores service.
+function drawTitle() {
+  const q = save.round, [w, n] = upNext(), D = daily(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0;
   $('play').replaceChildren('Play', el('small', { textContent: `${S.WORLDS[w].name}, level ${n + 1}` })); $('resume').hidden = !q || !!q.level; $('resume').textContent = q?.haul ? 'Carry on your Long Haul' : q?.daily ? 'Carry on the challenge' : 'Carry on your round';
   $('daily').replaceChildren(el('b', { textContent: 'Today’s challenge' }), el('span', { textContent: dailyText(D) }), el('small', { textContent: tc ? `Your best: ${tc.toLocaleString()}${chalUnit(D)}` : 'New today' })); $('daily').style.backgroundImage = `linear-gradient(#06243a33,#06243ab8),${swatch(D.world)}`;
   $('haul').replaceChildren(el('b', { textContent: 'Long Haul' }), el('span', { textContent: 'How far can you fly?' }), el('small', { textContent: rec.haul ? `Your best: ${rec.haul.toLocaleString()} m` : 'Distance map' })); track(); badgeCount();
@@ -512,8 +517,8 @@ function mergeRec(c) {
 }
 B.connect().then(cloud => {
   if (!cloud) return;
-  B.readPlanes().then(d => { if (!d) return; const [better, mine] = mergeProgress(d); if (better) { store(); if (course) parkPlanes(); } if (mine) sync(); });
-  mergeRec(cloud); store(); share(); if (screen === 'title') { track(); badgeCount(); } if (screen === 'shop') drawShop();
+  B.readPlanes().then(d => { if (!d) return; const [better, mine] = mergeProgress(d); if (better) { store(); if (course) parkPlanes(); if (screen === 'title') drawTitle(); } if (mine) sync(); });
+  mergeRec(cloud); store(); share(); if (screen === 'title') drawTitle(); if (screen === 'shop') drawShop();
 });
 
 /* ---------- moving to another phone, or from Claude to the website ---------- */
