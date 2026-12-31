@@ -4,10 +4,13 @@
 export const FEET = 3.28084, NEAR = 15 / FEET; // how close a GLIDE match has to land, in metres
 export const GAMES = {
   horse: { name: 'GLIDE', blurb: 'Match the shot or get a letter.', rules: ['One player sets a shot, with any glider. It has to land dry.', 'If it’s in the rings, everyone else has to hit that ring or better. Outside the rings, they have to land within 15 ft of it. On a far island, landing anywhere on it counts.', 'Everyone gets the same glider and wind, and can see the path it flew.', 'Miss and you get a letter. Spell the word and you’re out.', 'The setter keeps going until they miss, but can’t use the same island twice.'] },
-  closest: { name: 'Closest', blurb: 'One target. Nearest gets the point.', rules: ['Every round picks a target and a glider, the same for everyone.', 'You get one throw each. Closest to the middle wins the point, even if you’re in the water.', 'First to three points wins.'] },
-  grab: { name: 'Island Grab', blurb: 'Claim islands. Steal them back.', rules: ['Land on an island to claim it.', 'Hit a better ring to steal it from someone else.', 'After five throws each, most islands wins.'] },
+  closest: { name: 'Closest', blurb: 'One target. Nearest gets the point.', rules: ['Every round picks a target and a glider, the same for everyone.', 'You get one throw each. Closest to the middle wins the point, even if you’re in the water.', 'Most points at the end wins. A tie goes to whoever was closer overall.'] },
+  grab: { name: 'Island Grab', blurb: 'Claim islands. Steal them back.', rules: ['Land on an island to claim it.', 'Hit a better ring to steal it from someone else.', 'When the throws run out, most islands wins.'] },
   knockout: { name: 'Knockout', blurb: 'Shortest flight loses a life.', rules: ['Everyone flies the same glider as far as they can.', 'The shortest flight each round loses a life.', 'Last one flying wins.'] },
 };
+// How long a game lasts. The host picks; the middle one is what you get otherwise.
+export const LENGTHS = { closest: { ask: 'How many rounds?', opts: [3, 5, 10], std: 5 }, grab: { ask: 'How many throws each?', opts: [3, 5, 8], std: 5 }, knockout: { ask: 'How many lives?', opts: [1, 2, 3, 5], std: 2 } };
+export const lengthOf = (game, n) => { const L = LENGTHS[game]; return L ? (L.opts.includes(n) ? n : L.std) : 0; };
 export const WORDS = ['GLIDE', 'FLY'], MOST_PLAYERS = 6, GRAB_ROUNDS = 5, TO_WIN = 3;
 const KITS = [['gum', 'balsa', 'foil'], ['cardboard', 'balsa', 'balsa'], ['bubble', 'feather', 'balsa'], ['foil', 'balsa', 'rubber'], ['gum', 'feather', 'feather'], ['balsa', 'leaf', 'balsa'], ['cardboard', 'bubble', 'feather'], ['toast', 'balsa', 'foil']];
 const FAR_KITS = [['foil', 'feather', 'can'], ['can', 'balloon', 'can'], ['foil', 'silk', 'rubber'], ['carbon', 'balsa', 'can'], ['rubber', 'paper', 'can'], ['balsa', 'leaf', 'can']];
@@ -20,12 +23,15 @@ export const kitOf = g => (g.game === 'horse' ? g.shot?.build || null : g.game =
 export const targetOf = g => (g.game === 'closest' ? ((g.seed >>> 3) + g.n * 5) % 6 : -1);
 export const stamp = g => `${g.n}${g.shot ? 'b' : 'a'}`; // which throw this is, so one sent twice only counts once
 
-export function newGame({ game, word, names, seed, world }) {
-  const g = { game, word: WORDS.includes(word) ? word : WORDS[0], seed, world, n: 0, e: 0, events: [], over: false, winners: [], queue: [], thrown: {}, shot: null, lead: null, setter: 0, used: [], owners: Array(6).fill(null), players: names.map(name => ({ name, out: false, letters: 0, score: 0, lives: names.length > 2 ? 2 : 3 })) };
+export function newGame({ game, word, names, seed, world, len }) {
+  len = lengthOf(game, len);
+  const g = { game, word: WORDS.includes(word) ? word : WORDS[0], seed, world, len, rounds: [], n: 0, e: 0, events: [], over: false, winners: [], queue: [], thrown: {}, shot: null, lead: null, setter: 0, used: [], owners: Array(6).fill(null), players: names.map(name => ({ name, out: false, letters: 0, score: 0, lives: game === 'knockout' ? len : 0 })) };
   startRound(g); return g;
 }
 const note = (g, k, p, more) => { g.events.push({ id: ++g.e, k, p, ...more }); if (g.events.length > 12) g.events.shift(); };
 const after = (g, p) => { for (let k = 1; k <= g.players.length; k++) { const i = (p + k) % g.players.length; if (!g.players[i].out) return i; } return p; };
+// What happened, round by round, for the results at the end.
+const jot = (g, row) => { (g.rounds ||= []).push(row); if (g.rounds.length > 60) g.rounds.shift(); };
 function startRound(g) {
   g.thrown = {}; g.shot = null; g.lead = null; const a = alive(g);
   if (g.game === 'horse') { if (g.players[g.setter].out) { g.setter = after(g, g.setter); g.used = []; } g.queue = [g.setter]; }
@@ -43,10 +49,11 @@ const PLAY = {
   horse(g, p, t) {
     if (!g.shot) {
       const key = t.i >= 0 ? 'i' + t.i : t.f >= 0 ? 'f' + t.f : '';
-      if (!key || g.used.includes(key)) { note(g, 'nope', p, { why: key ? 'used' : 'wet', i: t.i, f: t.f }); return pass(g); }
-      g.shot = { ...t, by: p }; g.used.push(key); g.queue = []; for (let i = after(g, p); i !== p; i = after(g, i)) g.queue.push(i); note(g, 'set', p, { i: t.i, f: t.f, ring: t.ring, peak: t.peak }); return;
+      if (!key || g.used.includes(key)) { note(g, 'nope', p, { why: key ? 'used' : 'wet', i: t.i, f: t.f }); jot(g, { set: p, i: -1, f: -1, v: {} }); return pass(g); }
+      g.shot = { ...t, by: p }; g.used.push(key); g.queue = []; for (let i = after(g, p); i !== p; i = after(g, i)) g.queue.push(i); note(g, 'set', p, { i: t.i, f: t.f, ring: t.ring, peak: t.peak }); jot(g, { set: p, i: t.i, f: t.f, ring: t.ring, v: {} }); return;
     }
     const m = matches(g.shot, t), P = g.players[p], ft = g.shot.ring >= 25 || g.shot.f >= 0 ? null : Math.round(m.d * FEET);
+    const row = g.rounds?.at(-1); if (row?.v) row.v[p] = m.ok ? 'ok' : g.word[P.letters];
     if (m.ok) return note(g, 'match', p, { ft }); note(g, 'letter', p, { ft, letter: g.word[P.letters] }); P.letters++;
     if (P.letters >= g.word.length) { P.out = true; note(g, 'out', p); }
   },
@@ -55,14 +62,16 @@ const PLAY = {
   grab(g, p, t) {
     const o = t.i >= 0 && g.owners[t.i]; if (t.i < 0) return note(g, 'wet', p);
     if (o && (o.p === p ? t.ring <= o.ring : t.ring <= o.ring)) return note(g, 'held', p, { i: t.i, from: o.p, ring: o.ring });
-    g.owners[t.i] = { p, ring: t.ring }; note(g, 'claim', p, { i: t.i, ring: t.ring, from: o && o.p !== p ? o.p : -1 });
+    g.owners[t.i] = { p, ring: t.ring }; { const P = g.players[p]; P.claims = (P.claims || 0) + 1; if (o && o.p !== p) P.steals = (P.steals || 0) + 1; } note(g, 'claim', p, { i: t.i, ring: t.ring, from: o && o.p !== p ? o.p : -1 });
   },
 };
 const END = {
   horse(g) { if (g.used.length >= 6) g.used = []; },
-  closest(g) { const ps = Object.keys(g.thrown).map(Number).filter(p => !g.players[p].out).sort((a, b) => g.thrown[a] - g.thrown[b]); if (!ps.length) return; g.players[ps[0]].score++; note(g, 'point', ps[0]); if (g.players[ps[0]].score >= TO_WIN) win(g, [ps[0]]); },
-  knockout(g) { const ps = Object.keys(g.thrown).map(Number).filter(p => !g.players[p].out).sort((a, b) => g.thrown[a] - g.thrown[b]); if (!ps.length) return; const P = g.players[ps[0]]; P.lives--; note(g, 'life', ps[0], { left: P.lives }); if (P.lives <= 0) { P.out = true; note(g, 'out', ps[0]); } },
-  grab(g) { if (g.n + 1 < GRAB_ROUNDS) return; const s = grabScores(g), top = Math.max(...alive(g).map(p => s[p])); win(g, alive(g).filter(p => s[p] === top)); },
+  closest(g) { const ps = Object.keys(g.thrown).map(Number).filter(p => !g.players[p].out).sort((a, b) => g.thrown[a] - g.thrown[b]); if (!ps.length) return; const T = g.thrown; g.players[ps[0]].score++; for (const p of ps) g.players[p].off = (g.players[p].off || 0) + T[p]; note(g, 'point', ps[0]); jot(g, { i: targetOf(g), win: ps[0], v: Object.fromEntries(ps.map(p => [p, Math.round(T[p] * FEET)])) });
+    if (!g.len) { if (g.players[ps[0]].score >= TO_WIN) win(g, [ps[0]]); return; } // a game started before lengths could be chosen
+    if (g.n + 1 >= g.len) { const top = Math.max(...alive(g).map(p => g.players[p].score)); win(g, alive(g).filter(p => g.players[p].score === top).sort((a, b) => (g.players[a].off || 0) - (g.players[b].off || 0)).slice(0, 1)); } },
+  knockout(g) { const ps = Object.keys(g.thrown).map(Number).filter(p => !g.players[p].out).sort((a, b) => g.thrown[a] - g.thrown[b]); if (!ps.length) return; const P = g.players[ps[0]]; P.lives--; jot(g, { win: ps.at(-1), lose: ps[0], v: Object.fromEntries(ps.map(p => [p, Math.round(g.thrown[p])])) }); note(g, 'life', ps[0], { left: P.lives }); if (P.lives <= 0) { P.out = true; note(g, 'out', ps[0]); } },
+  grab(g) { if (g.n + 1 < (g.len || GRAB_ROUNDS)) return; const s = grabScores(g), top = Math.max(...alive(g).map(p => s[p])); win(g, alive(g).filter(p => s[p] === top)); },
 };
 // Islands first; the rings they were won with only break ties.
 export const grabScores = g => g.players.map((_, p) => g.owners.reduce((a, o) => a + (o?.p === p ? 1 + o.ring / 1000 : 0), 0));
@@ -110,6 +119,6 @@ export function tell(g, e, place) {
 // What a turn alert says to player p.
 export function nudge(g, p) {
   const name = GAMES[g.game].name, P = g.players[p]; if (g.over) return { title: g.winners.includes(p) ? (g.winners.length > 1 ? 'It’s a tie!' : 'You win!') : `${g.players[g.winners[0]]?.name ?? 'Nobody'} wins!`, body: `That’s the end of your ${name} game.` };
-  const body = g.game === 'horse' ? (g.shot ? `${g.players[g.shot.by].name} set a shot. Match it or get a letter.` : 'It’s your turn to set the shot.') : g.game === 'closest' ? `Round ${g.n + 1}. ${g.lead ? `${g.players[g.lead.p].name} leads with ${Math.round(g.lead.to * FEET)} ft.` : 'Closest to the target wins the point.'}` : g.game === 'grab' ? `Throw ${g.n + 1} of ${GRAB_ROUNDS}. Go and grab an island.` : `Shortest flight loses a life. You have ${P.lives}.`;
+  const body = g.game === 'horse' ? (g.shot ? `${g.players[g.shot.by].name} set a shot. Match it or get a letter.` : 'It’s your turn to set the shot.') : g.game === 'closest' ? `Round ${g.n + 1}${g.len ? ` of ${g.len}` : ''}. ${g.lead ? `${g.players[g.lead.p].name} leads with ${Math.round(g.lead.to * FEET)} ft.` : 'Closest to the target wins the point.'}` : g.game === 'grab' ? `Throw ${g.n + 1} of ${g.len || GRAB_ROUNDS}. Go and grab an island.` : `Shortest flight loses a life. You have ${P.lives}.`;
   return { title: `Your turn in ${name}`, body };
 }
