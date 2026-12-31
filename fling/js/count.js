@@ -1,7 +1,7 @@
 // Counting visits, so we can tell whether people come back. No names, scores or messages.
 // The id is random, made on this phone, and is not the one behind the leaderboards, so the two can't be matched.
 const API = self.SCRAPWING_API || '', KEY = 'scrapwing.visits';
-export const MODES = { levels: 1, free: 2, daily: 4, haul: 8, party: 16, online: 32, practice: 64, tutorial: 128 };
+export const MODES = { levels: 1, free: 2, daily: 4, haul: 8, party: 16, online: 32, practice: 64, tutorial: 128, top: 256 };
 export const TUT = { begun: 1, skipped: 2, finished: 4 };
 const FRESH = { secs: 0, throws: 0, modes: 0, tut: 0, shares: 0, via: 0, rough: 0 };
 const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5); // the player's own calendar day

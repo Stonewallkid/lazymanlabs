@@ -487,15 +487,17 @@ export function makePractice(b) {
 
 /* ---------- today's challenge ---------- */
 
-export const DAILY_KINDS = ['score', 'far', 'aim'];
+export const DAILY_KINDS = ['aim', 'far'];
 // dayCount is the number of days since 1970, so everyone gets the same one on the same date.
 export function dailyFor(dayCount, seed) {
-  const kind = DAILY_KINDS[(dayCount + 1) % 3], world = dayCount % WORLDS.length, rng = rngFrom(dayCount * 131 + 7), one = l => l[Math.floor(rng() * l.length)], kit = (a, b, c) => ({ nose: a, wings: b, tail: c });
-  if (kind === 'score') return { kind, seed, world, throws: THROWS };
+  const kind = DAILY_KINDS[dayCount % 2], world = dayCount % WORLDS.length, rng = rngFrom(dayCount * 131 + 7), one = l => l[Math.floor(rng() * l.length)], kit = (a, b, c) => ({ nose: a, wings: b, tail: c });
   if (kind === 'far') return { kind, seed, world, throws: 5, build: kit(one(['foil', 'can', 'balsa', 'carbon']), one(['feather', 'silk', 'paper', 'balloon', 'carbon', 'balsa']), one(['can', 'rubber', 'feather', 'balloon', 'silk'])) };
   const c = makeCourse(seed, world), isl = c.islands.find(I => ['bowl', 'mill', 'arch', 'mesa', 'whale', 'gap'].includes(I.type)) || c.islands[1];
   return { kind, seed, world, throws: 5, isl: isl.i, build: kit(one(['gum', 'cardboard', 'bubble', 'feather']), one(['balsa', 'feather', 'foil', 'bubble', 'leaf']), one(['balsa', 'feather', 'bubble', 'toast', 'foil'])) };
 }
+
+// Top score: a full round on the same map as that day's challenge, with your own glider.
+export const topFor = (dayCount, seed) => ({ kind: 'score', top: true, seed, world: dayCount % WORLDS.length, throws: THROWS });
 
 // The wind a glider feels, which in some worlds swings round during the flight.
 export function windAt(course, i, age) {

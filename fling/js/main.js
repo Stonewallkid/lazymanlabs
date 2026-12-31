@@ -123,7 +123,8 @@ function setCourse({ seed, world: w = 0, classic = false, haul = false, practice
   const next = practice ? S.makePractice(practice) : haul ? S.makeHaul() : S.makeCourse(seed, w, classic); if (course?.key === next.key) return; course = next; world.setCourse(course); dots.material.color.set(w === 3 || w === 4 ? '#ef3e2c' : '#ffffff'); makeLabels();
 }
 let dayMemo = null;
-const daily = () => { const t = today(); if (dayMemo?.seed !== t) { const d = new Date(); dayMemo = S.dailyFor(Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5), t); } return dayMemo; };
+const daily = () => { const t = today(); if (dayMemo?.seed !== t) { const d = new Date(), n = Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); dayMemo = S.dailyFor(n, t); topMemo = S.topFor(n, t); } return dayMemo; }, topToday = () => (daily(), topMemo), isTop = () => !!R?.daily?.top;
+let topMemo = null;
 // What today's challenge asks for, in words.
 const dailyText = D => ({ score: 'Highest score', far: 'Longest flight', aim: 'Hit one target' })[D.kind];
 const dailyGoal = D => D.kind === 'far' ? `Fly as far as you can. Your best of ${D.throws} counts.` : D.kind === 'aim' ? `Land on ${S.makeCourse(D.seed, D.world).islands[D.isl].name}. All ${D.throws} landings add up.` : 'Score as much as you can with eight gliders.';
@@ -159,13 +160,14 @@ function startRound(at, names, rival) {
 // The task is whatever a solo run is about: a level, today's challenge or the Long Haul. Free rounds have none.
 const HAUL_TASK = { kind: 'far', throws: S.HAUL.throws };
 const task = () => level() || R?.daily || (R?.haul ? HAUL_TASK : null), runs = () => !!(R?.haul || (R?.daily && R.daily.kind !== 'score')), lent = () => !!task()?.build || !!(R?.party && P.kitOf(R.party));
-const taskText = () => { if (R?.party) return partyText(); const L = level(); return L ? [levelText(L, course), starText(L)] : R?.daily ? [`Today: ${dailyText(R.daily).toLowerCase()}`, dailyGoal(R.daily)] : R?.haul ? ['Long Haul', `Chase the blue balloons. Each one is a fresh thread. ${S.HAUL.throws} flights, longest counts.`] : null; };
+const taskText = () => { if (R?.party) return partyText(); const L = level(); return L ? [levelText(L, course), starText(L)] : isTop() ? ['Top score', 'Eight gliders, six islands. Your best landing on each island counts.'] : R?.daily ? [`Today: ${dailyText(R.daily).toLowerCase()}`, dailyGoal(R.daily)] : R?.haul ? ['Long Haul', `Chase the blue balloons. Each one is a fresh thread. ${S.HAUL.throws} flights, longest counts.`] : null; };
 // Straight to the slingshot, unless it's your first go or the glider is the whole question.
 const begin = () => (save.thrown && (R.level || lent()) ? openAim(true) : openShop());
-function startDaily() {
-  const D = { ...daily() }; setCourse(D); clearWrecks(); R = { seed: D.seed, world: D.world, classic: false, rival: null, daily: D, tally: 0, flights: [], players: [{ name: 'You', card: S.newCard(D.throws), build: { ...(D.build || myBuild()) } }] }; turn = 0;
+function startDaily(D = { ...daily() }) {
+  setCourse(D); clearWrecks(); R = { seed: D.seed, world: D.world, classic: false, rival: null, daily: D, tally: 0, flights: [], players: [{ name: 'You', card: S.newCard(D.throws), build: { ...(D.build || myBuild()) } }] }; turn = 0;
   yaw = course.islands[D.isl ?? 0].a * (D.kind === 'far' ? 0 : 1); keep(); begin();
 }
+const startTop = () => startDaily({ ...topToday() });
 function startHaul() {
   setCourse({ haul: true }); clearWrecks(); R = { seed: S.HAUL.seed, world: S.HAUL.world, classic: false, rival: null, haul: true, tally: 0, flights: [], players: [{ name: 'You', card: S.newCard(S.HAUL.throws), build: { ...myBuild() } }] }; turn = 0; world.bestAt(save.rec.haul); yaw = 0; keep(); openShop();
 }
@@ -175,9 +177,11 @@ function nextUp() {
   for (const want of [1, 3]) for (const w of ws) for (let n = 0; n < 10; n++) if (starsOf(w, n) < want) return [w, n]; return [ws[0], 0];
 }
 function play() { if (!save.taught && !save.thrown) startTutorial(); else if (save.round?.level) resume(); else startLevel(...nextUp()); }
-function resume() {
-  if (save.round.party) return resumeParty();
-  const q = save.round, w = q.world ?? 0, classic = q.classic ?? q.world === undefined, L = q.level && levelAt(q.level.w, q.level.n), kit = L ? loaner(L) : q.daily?.build; setCourse({ seed: q.seed, world: w, classic, haul: q.haul }); clearWrecks();
+function playTop() { if (!save.taught && !save.thrown) { startTutorial(); wanted = startTop; } else if (save.top?.seed === today()) resume(save.top); else startTop(); }
+let wanted = null; // what a newcomer tapped, for after the tutorial
+function resume(q = save.round) {
+  if (q.party) return resumeParty();
+  const w = q.world ?? 0, classic = q.classic ?? q.world === undefined, L = q.level && levelAt(q.level.w, q.level.n), kit = L ? loaner(L) : q.daily?.build; setCourse({ seed: q.seed, world: w, classic, haul: q.haul }); clearWrecks();
   R = { seed: q.seed, world: w, classic, rival: q.rival, ...(L ? { level: q.level } : {}), ...(q.daily ? { daily: q.daily } : {}), ...(q.haul ? { haul: true } : {}), ...(q.daily || q.haul ? { tally: q.tally || 0, flights: q.flights || [] } : {}), ...(q.hits ? { hits: q.hits } : {}), players: q.players.map(p => ({ ...p, build: kit ? { ...kit } : okBuild(p.build) ? p.build : { ...DEFAULT } })) };
   turn = q.turn; if (S.cardDone(me().card)) turn = Math.max(0, nextTurn()); if (q.haul) world.bestAt(save.rec.haul); const T = task(); yaw = q.haul || T?.kind === 'far' ? 0 : T?.kind === 'reach' ? course.far[T.far].a : course.islands[T?.isl ?? 0].a; begin();
 }
@@ -189,13 +193,13 @@ const LESSONS = [
 ];
 const tut = () => R?.tut;
 function startTutorial() {
-  Count.mark({ tut: 'begun' });
+  wanted = null;  Count.mark({ tut: 'begun' });
   closeModal(); const build = { nose: 'cardboard', wings: 'cardboard', tail: 'balsa' }; setCourse({ practice: build }); clearWrecks();
   R = { seed: 1000, world: 0, classic: false, rival: null, tut: { lesson: 0, told: {} }, players: [{ name: 'Practice', card: S.newCard(99), build }] }; turn = 0; yaw = 0; slot = LESSONS[0][0]; openShop();
 }
 function endTutorial() { save.taught = 1; if (R?.tut) { delete R.tut; R.taught = 1; } document.body.classList.remove('tut'); coach(null); store(); }
 function skipTutorial() { Count.mark({ tut: 'skipped' }); endTutorial(); afterTutorial(); }
-function afterTutorial() { if (save.round) openTitle(); else startLevel(...nextUp()); }
+function afterTutorial() { const go = wanted; wanted = null; if (go) go(); else if (save.round) openTitle(); else startLevel(...nextUp()); }
 // The big button in the workshop steps through the lessons first.
 function toSling() { const t = tut(); if (t && t.lesson < LESSONS.length - 1) { t.lesson++; slot = LESSONS[t.lesson][0]; drawShop(); return; } if (t) { setCourse({ practice: me().build }); yaw = 0; } openAim(false); }
 // A note over the flight. While it has a button, the world holds its breath.
@@ -219,13 +223,15 @@ function startLevel(w, n) {
   yaw = L.kind === 'target' ? course.islands[L.isl].a : L.kind === 'reach' ? course.far[L.far].a : course.islands[0].a; keep(); begin();
 }
 const starsOf = (w, n) => save.levels[`${w}-${n}`] || 0, STARS = n => '★'.repeat(n) + '☆'.repeat(3 - n);
-const keep = () => { if (R?.tut || R?.taught) return store(); save.round = R && !R.party?.over && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
+const keep = () => { if (R?.tut || R?.taught) return store(); save[slotOf()] = R && !R.party?.over && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
+// Today's top-score round has its own place, so playing the campaign in between never loses it.
+function slotOf() { return isTop() ? 'top' : 'round'; }
 
 function hud() {
   scoreboard();
   const p = me(), many = R.players.length > 1;
   const L = level(), lv = R.level; $('total').textContent = R.party ? standing(turn).replace('–', '') : runs() ? R.tally.toLocaleString() + (task().kind === 'far' ? ' m' : '') : !L || L.kind === 'score' ? S.cardScore(p.card) : lv.best + ({ far: ' m', reach: ' m' }[L.kind] || '');
-  $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : R.party || R.tut || R.taught ? p.name : R.haul ? 'Long Haul' : R.daily ? 'Today’s challenge' : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
+  $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : R.party || R.tut || R.taught ? p.name : R.haul ? 'Long Haul' : isTop() ? 'Top score' : R.daily ? 'Today’s challenge' : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
   $('pips').replaceChildren(...Array.from({ length: R.party || R.tut || R.taught ? 0 : p.card.max || S.THROWS }, (_, i) => el('i', { className: i < p.card.used ? 'used' : '' })));
   const w = course.winds[Math.min(round(), S.THROWS - 1)]; $('windtxt').textContent = `Wind ${Math.round(w.speed * 3)} km/h`; world.setWind(w); labelText();
 }
@@ -276,7 +282,7 @@ function openAim(newOne) {
 function fire() {
   if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; }
   sim = S.launch(me().build, course, round(), yaw, pull, time); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
-  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; Count.mark({ throws: 1, mode: R.tut || R.taught ? 'tutorial' : R.level ? 'levels' : R.daily ? 'daily' : R.haul ? 'haul' : R.online ? 'online' : R.party || R.players.length > 1 ? 'party' : 'practice' }); lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
+  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; Count.mark({ throws: 1, mode: R.tut || R.taught ? 'tutorial' : R.level ? 'levels' : isTop() ? 'top' : R.daily ? 'daily' : R.haul ? 'haul' : R.online ? 'online' : R.party || R.players.length > 1 ? 'party' : 'practice' }); lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
   hover = null; $('hand').className = ''; show('fly'); $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible';
   glider.frog.mood('calm'); if (tut()) hint(''); else hint(save.tilt && Look.working() ? ((save.leaned ||= 0) < 3 ? (save.leaned++, 'Lean your phone to steer.') : '') : mouse() ? ((save.moused ||= 0) < 3 ? (save.moused++, 'Move the mouse to steer.') : '') : save.thrown <= 2 ? 'Drag anywhere to steer while the thread lasts.' : ''); acc = 0;
 }
@@ -344,6 +350,7 @@ function levelUp(L, lv, r, flown) {
 function tallyUp(r, flown) {
   if (!R.daily && !R.haul) return []; newDay(); const rec = save.rec, T = task(), v = T.kind === 'far' ? flown : r.points, news = [];
   R.flights.push(v); R.tally = T.kind === 'far' ? Math.max(R.tally, v) : T.kind === 'aim' ? R.tally + v : S.cardScore(me().card);
+  if (isTop()) { if (R.daily.seed === today()) rec.day = Math.max(rec.day, R.tally); return news; }
   if (R.daily && R.daily.seed === today() && R.tally > rec.tChal) { if (rec.tChal && T.kind === 'far') news.push(`Your best today: ${R.tally.toLocaleString()}${chalUnit(T)}`); rec.tChal = R.tally; }
   if (R.haul) { rec.tHaul = Math.max(rec.tHaul, v); if (v > rec.haul) { if (rec.haul) news.push(`Long Haul record: ${v.toLocaleString()} m`); rec.haul = v; world.bestAt(v); } }
   return news;
@@ -422,18 +429,19 @@ function finish() {
     lateBadges = award(); save.best[k] = Math.max(save.best[k] || 0, mine); const ks = Object.keys(save.best); if (ks.length > 60) delete save.best[ks[0]];
     share();
   }
-  save.round = null; store();
+  save[slotOf()] = null; store(); const live = isTop() && R.daily.seed === today();
   const win = P.filter((_, i) => scores[i] === top);
   $('dhead').textContent = solo ? RANK.find(r => mine >= r[0])[1] : win.length > 1 ? 'It’s a tie!' : `${win[0].name} wins!`;
-  $('dtext').textContent = R.rival ? (mine > R.rival.score ? `You beat the ${R.rival.score} you were sent.` : mine === R.rival.score ? `Level with your friend on ${mine}.` : `${R.rival.score - mine + 10} more would have beaten your friend.`) : solo ? `${mine} out of a possible ${S.PERFECT}${topped ? '. Your best ever!' : '.'}` : `Highest possible is ${S.PERFECT}.`;
+  $('dtext').textContent = R.rival ? (mine > R.rival.score ? `You beat the ${R.rival.score} you were sent.` : mine === R.rival.score ? `Level with your friend on ${mine}.` : `${R.rival.score - mine + 10} more would have beaten your friend.`) : isTop() ? (live ? `Today’s map, ${S.WORLDS[R.world].name}. Your best today is ${save.rec.day}. Try again as often as you like.` : 'That map has gone. There’s a new one today.') : solo ? `${mine} out of a possible ${S.PERFECT}${topped ? '. Your best ever!' : '.'}` : `Highest possible is ${S.PERFECT}.`;
   const row = (name, card) => el('div', { className: 'pc' }, el('header', {}, name, el('b', { textContent: S.cardScore(card) })), el('ol', {}, ...card.best.map((b, i) => el('li', { className: 's' + b }, el('b', { textContent: b || '–' }), course.islands[i].name))));
-  const cards = [...P.map(p => row(solo ? (R.rival ? 'You' : 'Your round') : p.name, p.card)), ...(R.rival ? [row('Your friend', R.rival.card)] : [])]; if (solo) { const c = P[0].card, n = b => c.best.filter(b).length, reds = n(b => b === 100); halves([el('p', { className: 'bigscore', textContent: mine.toLocaleString() }), R.daily ? placing('course', 'today') : placing('points', 'today'), statRow([[reds, reds === 1 ? 'red centre' : 'red centres'], [`${n(b => b > 0)}/6`, 'islands hit'], [save.rec.points, 'best ever']])], cards); } else { const order = P.map((p, i) => i).sort((a, b) => scores[b] - scores[a]); halves([el('ol', { className: 'podium' }, ...order.map(i => { const b = P[i].card.best, li = el('li', { className: scores[i] === top ? 'best' : '' }, portrait2(P[i].pilot || save.pilot), el('div', {}, el('b', { textContent: P[i].name }), el('small', { textContent: `${b.filter(x => x === 100).length} red centres, ${b.filter(x => x > 0).length} of 6 islands` })), el('strong', { textContent: scores[i].toLocaleString() })); li.style.setProperty('--c', COLOURS[i]); return li; }))], cards); }
+  const cards = [...P.map(p => row(solo ? (R.rival ? 'You' : 'Your round') : p.name, p.card)), ...(R.rival ? [row('Your friend', R.rival.card)] : [])]; if (solo) { const c = P[0].card, n = b => c.best.filter(b).length, reds = n(b => b === 100); halves([el('p', { className: 'bigscore', textContent: mine.toLocaleString() }), isTop() ? placing('day', 'today') : R.daily ? placing('course', 'today') : placing('points', 'today'), statRow([[reds, reds === 1 ? 'red centre' : 'red centres'], [`${n(b => b > 0)}/6`, 'islands hit'], [save.rec.points, 'best ever']])], cards); } else { const order = P.map((p, i) => i).sort((a, b) => scores[b] - scores[a]); halves([el('ol', { className: 'podium' }, ...order.map(i => { const b = P[i].card.best, li = el('li', { className: scores[i] === top ? 'best' : '' }, portrait2(P[i].pilot || save.pilot), el('div', {}, el('b', { textContent: P[i].name }), el('small', { textContent: `${b.filter(x => x === 100).length} red centres, ${b.filter(x => x > 0).length} of 6 islands` })), el('strong', { textContent: scores[i].toLocaleString() })); li.style.setProperty('--c', COLOURS[i]); return li; }))], cards); }
   if (lateBadges.length) $('dcards').firstChild.append(...lateBadges.map(n => el('p', { className: 'won', textContent: `Badge: ${n}` })));
-  $('copytext').hidden = true; $('copy').textContent = 'Copy a challenge for friends';
+  $('copytext').hidden = true; $('copy').textContent = isTop() ? 'Challenge a friend' : 'Copy a challenge for friends';
   if (top === S.PERFECT) A.sfx.perfect(); else A.sfx.ring(); show('done');
 }
 const SITE = self.SCRAPWING_SITE || '';
 function challenge() {
+  if (isTop() && SITE) return `I scored ${S.cardScore(me().card)} out of ${S.PERFECT} on today’s map in Fling Around & Find Out. Can you beat it? ${SITE}?go=top`;
   if (runs()) { const v = R.tally.toLocaleString(), t = R.haul ? `I flew ${v} m in Long Haul on Fling Around & Find Out. Can you get further?` : R.daily.kind === 'far' ? `I flew ${v} m in today’s Fling Around & Find Out challenge. Can you beat it?` : `I scored ${v} in today’s Fling Around & Find Out challenge. Can you beat it?`; return SITE ? `${t} ${SITE}?go=${R.haul ? 'haul' : 'today'}` : t; }
   const p = R.players.reduce((a, b) => (S.cardScore(b.card) > S.cardScore(a.card) ? b : a)); 
   const said = `I scored ${S.cardScore(p.card)} out of ${S.PERFECT} on Fling Around & Find Out. Beat me on the same course`, code = S.codeFor(R, p.card);
@@ -449,14 +457,16 @@ const upNext = () => (save.round?.level ? [save.round.level.w, save.round.level.
 // Also runs when saved progress arrives from the scores service.
 function drawTitle() {
   const q = save.round, [w, n] = upNext(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0;
-  $('play').replaceChildren('Play', el('small', { textContent: `${S.WORLDS[w].name}, level ${n + 1}` })); $('resume').hidden = !q || !!q.level; $('resume').textContent = q?.party ? `Carry on ${P.GAMES[q.party.game].name}` : q?.haul ? 'Carry on your Long Haul' : q?.daily ? 'Carry on the challenge' : 'Carry on your round';
+  const big = (id, name, a, b) => $(id).replaceChildren(name, el('small', { textContent: a }), el('small', { textContent: b })), best = rec.dayId === today() ? rec.day : 0;
+  big('play', 'Campaign', S.WORLDS[w].name, `Level ${n + 1}`); big('topscore', 'Top score', `Today: ${S.WORLDS[topToday().world].name}`, save.top?.seed === today() ? 'Carry on' : best ? `Your best: ${best}` : 'New map');
+  $('resume').hidden = !q || !!q.level; $('resume').textContent = q?.party ? `Carry on ${P.GAMES[q.party.game].name}` : q?.haul ? 'Carry on your Long Haul' : q?.daily ? 'Carry on the challenge' : 'Carry on your round';
   const tile = (id, name, tag) => $(id).replaceChildren(el('b', { textContent: name }), ...(tag ? [el('small', { textContent: tag })] : [])), n1 = Object.keys(save.roam.log).length;
   tile('roam', 'Free Fly', n1 ? `${n1}/${Ro.FINDS} found` : 'New'); tile('chal', 'Challenges', tc ? '' : 'New today'); tile('friends', 'Party games');
 }
 // Today's challenge and the Long Haul.
 function openChallenges() {
   const D = daily(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0, card = (id, name, what, best, art, go) => { const e = el('button', { id, onclick: () => { closeModal(); go(); } }, el('b', { textContent: name }), el('span', { textContent: what }), el('small', { textContent: best })); if (art) e.style.backgroundImage = art; return e; };
-  modal(el('h2', { textContent: 'Challenges' }), el('div', { className: 'modes' }, card('daily', 'Today’s challenge', `${dailyText(D)} in ${S.WORLDS[D.world].name}. A new one every day.`, tc ? `Your best today: ${tc.toLocaleString()}${chalUnit(D)}` : 'New today', `linear-gradient(#06243a33,#06243ab8),${swatch(D.world)}`, startDaily), card('haul', 'Long Haul', 'How far can you fly? Chase the blue balloons.', rec.haul ? `Your best: ${rec.haul.toLocaleString()} m` : 'Not flown yet', 'linear-gradient(#06243a11 10%,#06243ab0 60%),repeating-linear-gradient(90deg,#ffffff00 0 26px,#ffffff55 26px 28px),linear-gradient(#ffb36b,#ef6a4c 58%,#1c7f97 59%,#0b4a68)', startHaul)), el('button', { id: 'ch-no', textContent: 'Back', onclick: closeModal }));
+  modal(el('h2', { textContent: 'Challenges' }), el('div', { className: 'modes' }, card('daily', 'Today’s challenge', `${dailyText(D)} in ${S.WORLDS[D.world].name}. A new one every day.`, tc ? `Your best today: ${tc.toLocaleString()}${chalUnit(D)}` : 'New today', `linear-gradient(#06243a33,#06243ab8),${swatch(D.world)}`, () => startDaily()), card('haul', 'Long Haul', 'How far can you fly? Chase the blue balloons.', rec.haul ? `Your best: ${rec.haul.toLocaleString()} m` : 'Not flown yet', 'linear-gradient(#06243a11 10%,#06243ab0 60%),repeating-linear-gradient(90deg,#ffffff00 0 26px,#ffffff55 26px 28px),linear-gradient(#ffb36b,#ef6a4c 58%,#1c7f97 59%,#0b4a68)', startHaul)), el('button', { id: 'ch-no', textContent: 'Back', onclick: closeModal }));
 }
 const modal = (...kids) => { delete $('modal').dataset.stay; $('modalcard').replaceChildren(...kids); $('modal').hidden = false; };
 const closeModal = () => ($('modal').hidden = true);
@@ -521,7 +531,7 @@ function openWorlds(go) {
 
 /* ---------- leaderboards ---------- */
 
-let tab = 'points', period = 'today', asked = 0;
+let tab = 'day', period = 'today', asked = 0;
 function openBoards(which, when) {
   if (which) { tab = which; period = when; }
   const pick = el('div', { className: 'period', role: 'tablist' }), tabs = el('div', { className: 'tabs', role: 'tablist' }), blurb = el('p', { className: 'small' }), list = el('ol', { className: 'list ranks' }), note = el('p', { className: 'small', id: 'b-note' }), nick = el('input', { id: 'nick', maxLength: 14, placeholder: 'Your name on the boards', autocomplete: 'off', value: save.rec.nick }), day = today();
@@ -539,7 +549,7 @@ function openBoards(which, when) {
   async function draw() {
     const mine = ++asked, b = board(), me1 = own(), none = period === 'today' ? 'No scores yet today. The top spot is free.' : 'Nobody’s on this one yet.';
     toggle(pick, [['per-today', 'Today', 'today'], ['per-all', 'All time', 'all']], period, k => (period = k)); toggle(tabs, choices().map(x => ['tab-' + x.id, x.name, x.id]), b.id, k => (tab = k));
-    blurb.textContent = (b.id === 'course' ? `${dailyText(daily())} in ${S.WORLDS[daily().world].name}. A new challenge every day.` : b.blurb) + (period === 'today' ? ' Starts fresh at midnight.' : '');
+    blurb.textContent = (b.id === 'day' ? `Best round on today’s map, ${S.WORLDS[topToday().world].name}. A new map every day.` : b.id === 'course' ? `${dailyText(daily())} in ${S.WORLDS[daily().world].name}. A new challenge every day.` : b.blurb) + (period === 'today' ? ' Starts fresh at midnight.' : '');
     const alone = msg => { list.replaceChildren(...(me1.value ? [line('–', me1, true)] : [])); note.textContent = msg; };
     alone(me1.value ? '' : 'Loading…');
     if (B.status() === 'waiting') { note.textContent = 'Connecting to the boards…'; setTimeout(() => mine === asked && !$('modal').hidden && draw(), 1500); return; }
@@ -870,12 +880,12 @@ function openLog() {
 
 
 const on = (id, fn) => ($(id).onclick = e => { A.wake(); A.sfx.tick(); fn(e); });
-on('play', play); on('roam', () => startRoam()); on('r-menu', openRoamMenu); { const b = $('boost'), off = () => (boost = false); b.addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); boost = true; try { b.setPointerCapture(e.pointerId); } catch {} }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, off); } on('chal', openChallenges); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('looks', () => openLocker('pilot')); on('menu', openMenu);
-on('resume', resume);
+on('play', play); on('topscore', playTop); on('roam', () => startRoam()); on('r-menu', openRoamMenu); { const b = $('boost'), off = () => (boost = false); b.addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); boost = true; try { b.setPointerCapture(e.pointerId); } catch {} }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, off); } on('chal', openChallenges); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : isTop() ? openBoards('day', 'today') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('looks', () => openLocker('pilot')); on('menu', openMenu);
+on('resume', () => resume());
 on('toaim', toSling); on('aimtilt', () => openTilt());
 // A new visit has to ask the phone again, and the ask must come from a real touch.
 document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', openShop); on('rnext', () => { $('rnext').hidden = false; advance(false); }); on('rbuild', () => advance(true));
-on('again', () => R.level ? startLevel(R.level.w, R.level.n) : R.party ? (R.online ? openGame(R.party.game) : startParty(P.newGame({ ...R.party, names: R.party.players.map(q => q.name), seed: freshSeed() }))) : R.haul ? startHaul() : R.daily ? startDaily() : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
+on('again', () => R.level ? startLevel(R.level.w, R.level.n) : R.party ? (R.online ? openGame(R.party.game) : startParty(P.newGame({ ...R.party, names: R.party.players.map(q => q.name), seed: freshSeed() }))) : R.haul ? startHaul() : isTop() ? startTop() : R.daily ? startDaily() : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
 on('copy', async () => { const t = challenge(); if (SITE && navigator.share) { try { await navigator.share({ text: t }); Count.mark({ shares: 1 }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); Count.mark({ shares: 1 }); $('copy').textContent = 'Copied. Paste it to a friend'; } catch { $('copytext').hidden = false; $('copytext').value = t; $('copytext').select(); $('copy').textContent = 'Select and copy the text below'; } });
 $('act').addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); act(); });
 
@@ -1094,7 +1104,7 @@ function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = 
 
 addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) { A.air(0); A.groove(0); A.engine(null); } });
 // A small handle for automated checks.
-window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startTutorial, startRoam, Ro, get roam() { return F; }, get roamView() { return view; }, boost(on) { boost = on; }, startParty, P, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
+window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startTutorial, startRoam, Ro, get roam() { return F; }, get roamView() { return view; }, boost(on) { boost = on; }, startParty, P, startDaily: () => startDaily(), startTop, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
 try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch {}
 openTitle(); shoot(5); requestAnimationFrame(loop); requestAnimationFrame(() => requestAnimationFrame(Native.ready));
 Native.onBack(() => { const m = $('modal'); if (!m.hidden) { if (!m.dataset.stay) closeModal(); return true; } if (screen === 'title') return false; (F ? openRoamMenu : openMenu)(); return true; });
@@ -1108,9 +1118,9 @@ else if (invite) {
   modal(el('h2', { textContent: 'You’ve been challenged!' }), el('p', { textContent: `Your friend scored ${invite.score} in ${S.WORLDS[invite.world].name}. Same islands, same wind. Can you beat it?` }), el('button', { id: 'i-go', className: 'big', textContent: 'Take the challenge', onclick: () => { closeModal(); startRound(invite, ['You'], invite); } }), el('button', { id: 'i-no', textContent: 'Just look around', onclick: closeModal }));
 }
 const go = new URLSearchParams(location.search).get('go');
-if (!invite && !seatCode && (go === 'today' || go === 'haul')) {
+if (!invite && !seatCode && ['today', 'haul', 'top'].includes(go)) {
   history.replaceState(null, '', location.pathname);
-  modal(el('h2', { textContent: go === 'haul' ? 'Long Haul' : 'Today’s challenge' }), el('p', { textContent: go === 'haul' ? 'One long map, the same for everyone. How far can you fly?' : `${dailyText(daily())} in ${S.WORLDS[daily().world].name}. The same for everyone.` }), el('button', { id: 'i-go', className: 'big', textContent: 'Take the challenge', onclick: () => { closeModal(); (go === 'haul' ? startHaul : startDaily)(); } }), el('button', { id: 'i-no', textContent: 'Just look around', onclick: closeModal }));
+  modal(el('h2', { textContent: { haul: 'Long Haul', today: 'Today’s challenge', top: 'Top score' }[go] }), el('p', { textContent: go === 'haul' ? 'One long map, the same for everyone. How far can you fly?' : go === 'top' ? `Today’s map is in ${S.WORLDS[topToday().world].name}. Eight gliders, six islands, highest score wins.` : `${dailyText(daily())} in ${S.WORLDS[daily().world].name}. The same for everyone.` }), el('button', { id: 'i-go', className: 'big', textContent: 'Take the challenge', onclick: () => { closeModal(); go === 'haul' ? startHaul() : go === 'top' ? playTop() : startDaily(); } }), el('button', { id: 'i-no', textContent: 'Just look around', onclick: closeModal }));
 }
 // Turn alerts: keep this phone signed up, and go to the right game when one is tapped.
 B.connect && Alerts.again().then(tellMenu); const tapped = SITE && /^[A-Za-z]{5}$/.exec(new URLSearchParams(location.search).get('play') || '')?.[0].toUpperCase(); if (tapped) { history.replaceState(null, '', location.pathname); openMine(tapped); }

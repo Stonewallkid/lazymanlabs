@@ -7,6 +7,7 @@ import { MATERIALS } from './sim.js';
 
 // `field` holds the all-time record, `today` the same thing for the current day only.
 export const BOARDS = [
+  { id: 'day', name: 'Top score', today: 'day', unit: '', blurb: '' }, // so is this one
   { id: 'course', name: 'Challenge', today: 'tChal', unit: '', blurb: '' }, // main.js fills in what today's challenge is
   { id: 'haul', name: 'Long Haul', field: 'haul', today: 'tHaul', unit: ' m', blurb: 'Longest flight on the Long Haul map. It’s the same map for everyone, every day.' },
   { id: 'points', name: 'Points', field: 'points', today: 'tPoints', unit: '', blurb: 'Highest score in one round.' },
