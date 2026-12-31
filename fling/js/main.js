@@ -18,6 +18,7 @@ import * as P from './party.js';
 import * as Ro from './roam.js';
 import { makeRoamView, makeEngine, makeClip } from './roamview.js';
 import * as Alerts from './alerts.js';
+import * as Count from './count.js';
 
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, k) => a + (b - a) * k;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -71,7 +72,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 let slow = 0, frames = 0;
-function pace(ms) { if (ms > 700 || window.scrapwing?.still) return; frames++; slow = lerp(slow || 16, Math.min(ms, 150), 0.05); if (frames > (slow > 45 ? 25 : 70) && slow > 23 && quality < SHARP.length - 1) { quality++; frames = 0; slow = 16; resize(); } }
+function pace(ms) { if (ms > 700 || window.scrapwing?.still) return; frames++; slow = lerp(slow || 16, Math.min(ms, 150), 0.05); if (frames > (slow > 45 ? 25 : 70) && slow > 23 && quality < SHARP.length - 1) { quality++; Count.mark({ rough: quality }); frames = 0; slow = 16; resize(); } }
 
 // Last resort: nothing in this world is pure black, so if most sampled points are, the glow has gone wrong here.
 const gl = renderer.getContext(), px = new Uint8Array(4); let watch = 0;
@@ -187,11 +188,12 @@ const LESSONS = [
 ];
 const tut = () => R?.tut;
 function startTutorial() {
+  Count.mark({ tut: 'begun' });
   closeModal(); const build = { nose: 'cardboard', wings: 'cardboard', tail: 'balsa' }; setCourse({ practice: build }); clearWrecks();
   R = { seed: 1000, world: 0, classic: false, rival: null, tut: { lesson: 0, told: {} }, players: [{ name: 'Practice', card: S.newCard(99), build }] }; turn = 0; yaw = 0; slot = LESSONS[0][0]; openShop();
 }
 function endTutorial() { save.taught = 1; if (R?.tut) { delete R.tut; R.taught = 1; } document.body.classList.remove('tut'); coach(null); store(); }
-function skipTutorial() { endTutorial(); afterTutorial(); }
+function skipTutorial() { Count.mark({ tut: 'skipped' }); endTutorial(); afterTutorial(); }
 function afterTutorial() { if (save.round) openTitle(); else startLevel(...nextUp()); }
 // The big button in the workshop steps through the lessons first.
 function toSling() { const t = tut(); if (t && t.lesson < LESSONS.length - 1) { t.lesson++; slot = LESSONS[t.lesson][0]; drawShop(); return; } if (t) { setCourse({ practice: me().build }); yaw = 0; } openAim(false); }
@@ -273,7 +275,7 @@ function openAim(newOne) {
 function fire() {
   if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; }
   sim = S.launch(me().build, course, round(), yaw, pull, time); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
-  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
+  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; Count.mark({ throws: 1, mode: R.tut || R.taught ? 'tutorial' : R.level ? 'levels' : R.daily ? 'daily' : R.haul ? 'haul' : R.online ? 'online' : R.party || R.players.length > 1 ? 'party' : 'practice' }); lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
   hover = null; $('hand').className = ''; show('fly'); $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible';
   glider.frog.mood('calm'); if (tut()) hint(''); else hint(save.tilt && Look.working() ? ((save.leaned ||= 0) < 3 ? (save.leaned++, 'Lean your phone to steer.') : '') : mouse() ? ((save.moused ||= 0) < 3 ? (save.moused++, 'Move the mouse to steer.') : '') : save.thrown <= 2 ? 'Drag anywhere to steer while the thread lasts.' : ''); acc = 0;
 }
@@ -328,7 +330,7 @@ function settle(r) {
   $('rhead').textContent = gain > 0 ? `+${gain} ${head}` : head; $('rtext').textContent = text; const chip = $('rchip'); chip.hidden = !ringed || !counts; if (ringed) { chip.textContent = ringed[0]; chip.style.background = ringed[1]; chip.style.color = ringed[2]; } $('rnews').replaceChildren(...news.map(n => el('span', { textContent: n }))); if (news.length) setTimeout(() => A.sfx.perfect(), 900); keep(); hud();
   if (S.cardDone(c) && R.players.length === 1) $('rnext').textContent = L ? 'See your stars' : run ? 'See how you did' : 'See your score';
   else { const n = nextTurn(); $('rnext').textContent = n < 0 ? 'See the scores' : n === turn ? 'Throw again' : `Pass to ${R.players[n].name}`; }
-  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); if (tut()) { coach(null); $('rbuild').hidden = true; if (r.points > 0 || c.used >= 3) { endTutorial(); $('rnext').textContent = save.round ? 'Back to the menu' : 'Start playing'; $('rnews').prepend(el('span', { textContent: 'That’s all you need. The rest, you’ll find out.' })); } else $('rnews').prepend(el('span', { textContent: 'Everyone misses at first. Have another go!' })); } setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
+  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); if (tut()) { coach(null); $('rbuild').hidden = true; if (r.points > 0 || c.used >= 3) { Count.mark({ tut: 'finished' }); endTutorial(); $('rnext').textContent = save.round ? 'Back to the menu' : 'Start playing'; $('rnews').prepend(el('span', { textContent: 'That’s all you need. The rest, you’ll find out.' })); } else $('rnews').prepend(el('span', { textContent: 'Everyone misses at first. Have another go!' })); } setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
 }
 // Move a level's goal along, and pay out any star not won before.
 let owed = 0;
@@ -607,7 +609,12 @@ const HELP = () => [
   ['Scoring', ['Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The dark dot shows the spot that counted.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`]],
   ['Extras', ['Balloons: red is speed, green is lift, blue is a fresh thread, gold is 100 points. Birds are 20.', 'Reach an island on the horizon and your best plane stays there. Land on its mountaintop to win a special plane.', `In Free Fly, ${mouse() ? 'hold the mouse button to boost and double-click to roll' : 'hold Boost to go faster and double-tap to roll'}. The radar has hunches about secrets.`]],
 ];
-function openHow(back) { modal(el('h2', { textContent: 'How to play' }), el('div', { className: 'bscroll how' }, ...HELP().flatMap(([t, L]) => [el('h3', { textContent: t }), el('ul', {}, ...L.map(q => el('li', { textContent: q })))])), el('div', { className: 'pair' }, el('button', { id: 'how-tut', textContent: 'Show me the tutorial', onclick: () => { if (F) openTitle(); startTutorial(); } }), el('button', { id: 'how-ok', className: 'big', textContent: 'Got it', onclick: back }))); }
+// Everyone can see what is counted, and say no.
+function countNote() {
+  if (!Count.able()) return []; const b = el('button', { id: 'how-count' }), p = el('p', { className: 'small' }), draw = () => { p.textContent = Count.counting() ? 'To make the game better, we count visits, play time and which games get played. No names, and nothing that says who you are.' : 'This phone isn’t being counted.'; b.textContent = Count.counting() ? 'Don’t count me' : 'Count me again'; };
+  b.onclick = () => { A.sfx.tick(); Count.set(!Count.counting(), save.thrown > 0); draw(); }; draw(); return [el('h3', { textContent: 'Privacy' }), p, b];
+}
+function openHow(back) { modal(el('h2', { textContent: 'How to play' }), el('div', { className: 'bscroll how' }, ...HELP().flatMap(([t, L]) => [el('h3', { textContent: t }), el('ul', {}, ...L.map(q => el('li', { textContent: q })))]), ...countNote()), el('div', { className: 'pair' }, el('button', { id: 'how-tut', textContent: 'Show me the tutorial', onclick: () => { if (F) openTitle(); startTutorial(); } }), el('button', { id: 'how-ok', className: 'big', textContent: 'Got it', onclick: back }))); }
 const tiltText = () => (save.tilt ? 'Tilt: on' : 'Tilt: off');
 const tiltLabels = () => { for (const id of ['m-tilt', 'aimtilt']) if ($(id)) $(id).textContent = tiltText(); };
 // Runs straight from the tap, with nothing in between, or iPhones say no.
@@ -777,7 +784,7 @@ async function host(game, nick, at) { try { openLobby(await B.party('', { nick, 
 function joinParty(code) { askName(async nick => { try { const v = await B.party(`/${code}/join`, { nick }); if (v.game) { closeModal(); startParty(v.game, { code, you: v.you, seq: v.seq }); } else openLobby(v); } catch (e) { oops(e); } }); }
 async function openLobby(v) {
   const run = ++waiting, code = v.code, boss = v.you === 0, link = `${SITE}?party=${code}`, L0 = v.lobby, list = el('ol', { className: 'list who' }), go = el('button', { id: 'lb-go', className: 'big', textContent: 'Start the game' }), note = el('p', { className: 'small', id: 'lb-note' }), text = `Play ${P.GAMES[L0.game].name} with me on Fling Around & Find Out! ${link}`;
-  const inv = el('button', { id: 'lb-share', className: boss ? 'big' : '', textContent: 'Invite friends', onclick: async () => { if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(text); inv.textContent = 'Link copied. Send it to them'; } catch { note.textContent = link; } } });
+  const inv = el('button', { id: 'lb-share', className: boss ? 'big' : '', textContent: 'Invite friends', onclick: async () => { if (navigator.share) { try { await navigator.share({ text }); Count.mark({ shares: 1 }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(text); Count.mark({ shares: 1 }); inv.textContent = 'Link copied. Send it to them'; } catch { note.textContent = link; } } });
   const draw = () => { list.replaceChildren(...v.lobby.names.map((n, i) => { const li = el('li', { className: i === v.you ? 'best' : '' }, el('i'), el('span', { textContent: n }), el('b', { textContent: i ? '' : 'host' })); li.firstChild.style.background = COLOURS[i]; return li; })); go.hidden = !boss || v.lobby.names.length < 2; note.textContent = boss ? (go.hidden ? 'Waiting for someone to join…' : 'Start when everyone’s here.') : `Waiting for ${v.lobby.names[0]} to start…`; };
   const begin1 = w => { closeModal(); startParty(w.game, { code, you: w.you, seq: w.seq }); }; go.onclick = async () => { go.disabled = true; try { const w = await B.party(`/${code}/start`, {}); if (run === waiting) begin1(w); } catch (e) { go.disabled = false; note.textContent = TROUBLE[e?.code] || 'Couldn’t start just now. Try again.'; } };
   modal(el('h2', { textContent: P.GAMES[L0.game].name }), el('p', { textContent: `${L0.game === 'horse' ? `Playing to ${L0.word}. ` : L0.len ? `${L0.len} ${{ closest: 'rounds', grab: 'throws each', knockout: L0.len === 1 ? 'life each' : 'lives each' }[L0.game]}. ` : ''}${S.WORLDS[L0.world].name}.` }), el('p', { className: 'bigcode', id: 'lb-code', textContent: code }), list, inv, go, note, ...bell('lb-bell'), el('button', { id: 'lb-no', textContent: 'Leave', onclick: () => { waiting++; B.party(`/${code}/leave`, {}).catch(() => {}); closeModal(); } })); $('modal').dataset.stay = 1; draw();
@@ -792,7 +799,7 @@ function startRoam(seed = 1 + Math.floor(Math.random() * 2e9)) {
   stopWaiting(); R = null; sim = null; course = null; wrecks.forEach(scrap); wrecks = []; parked.forEach(scrap); parked = []; labels = []; $('labels').replaceChildren(); newGlider(); lookX = lookY = dragX = dragY = 0;
   F = Ro.takeOff(seed, save.roam.engine); F.known = { ...save.roam.log }; view = makeRoamView(world, { world: F.world, mood: moodFor(F.world) }); view.sync(F, true); worn = {}; fitEngine(); banked = 0; foundQ = []; foundT = 0; boost = false; chain = 0; camYaw = 0; fov = 60; time = 20;
   for (const q of [sling, sock, thread, dots, drop]) q.visible = false; trails.forEach(t => { t.pts.length = 0; t.visible = true; }); const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); world.streaks(1); world.setWind({ x: 1, z: -1 });
-  show('roam'); shout('Free Fly!'); hint((save.roamed ||= 0) < 3 ? mouse() ? 'Move the mouse to steer. Hold the button to boost. Double-click to roll.' : 'Drag to steer. Hold Boost to go faster. Double-tap to roll.' : ''); save.roamed++; setTimeout(() => F && hint(''), 7000); eye.set(0, 34, 22); look.set(0, 26, -20); store();
+  show('roam'); shout('Free Fly!'); hint((save.roamed ||= 0) < 3 ? mouse() ? 'Move the mouse to steer. Hold the button to boost. Double-click to roll.' : 'Drag to steer. Hold Boost to go faster. Double-tap to roll.' : ''); save.roamed++; Count.mark({ mode: 'free' }); setTimeout(() => F && hint(''), 7000); eye.set(0, 34, 22); look.set(0, 26, -20); store();
 }
 const moodFor = w => Math.floor(Math.random() * S.WORLDS[w].moods);
 function fitEngine() { motor?.removeFromParent(); motor = makeEngine(F.engine); glider.body.add(motor); for (const k in worn) if (worn[k].big) worn[k].visible = true; if (glider.parts?.wings) glider.parts.wings.visible = !motor.big; }
@@ -868,7 +875,7 @@ on('toaim', toSling); on('aimtilt', () => openTilt());
 // A new visit has to ask the phone again, and the ask must come from a real touch.
 document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', openShop); on('rnext', () => { $('rnext').hidden = false; advance(false); }); on('rbuild', () => advance(true));
 on('again', () => R.level ? startLevel(R.level.w, R.level.n) : R.party ? (R.online ? openGame(R.party.game) : startParty(P.newGame({ ...R.party, names: R.party.players.map(q => q.name), seed: freshSeed() }))) : R.haul ? startHaul() : R.daily ? startDaily() : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
-on('copy', async () => { const t = challenge(); if (SITE && navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); $('copy').textContent = 'Copied. Paste it to a friend'; } catch { $('copytext').hidden = false; $('copytext').value = t; $('copytext').select(); $('copy').textContent = 'Select and copy the text below'; } });
+on('copy', async () => { const t = challenge(); if (SITE && navigator.share) { try { await navigator.share({ text: t }); Count.mark({ shares: 1 }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); Count.mark({ shares: 1 }); $('copy').textContent = 'Copied. Paste it to a friend'; } catch { $('copytext').hidden = false; $('copytext').value = t; $('copytext').select(); $('copy').textContent = 'Select and copy the text below'; } });
 $('act').addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); act(); });
 
 // After a quick steering flick, browsers swallow the click of the next tap. So buttons
@@ -1082,7 +1089,7 @@ function paint(real) {
   if (window.scrapwing.quiet) return;
   if (quality < 4) { composer.render(real); watchdog(); } else renderer.render(scene, camera);
 }
-function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = now; if (window.scrapwing.still) return; pace(ms); frame(Math.min(0.05, ms / 1000)); }
+function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = now; if (window.scrapwing.still) return; pace(ms); if (!document.hidden) Count.tick(ms); frame(Math.min(0.05, ms / 1000)); }
 
 addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) { A.air(0); A.groove(0); A.engine(null); } });
 // A small handle for automated checks.
@@ -1091,6 +1098,7 @@ try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1
 openTitle(); shoot(5); requestAnimationFrame(loop);
 // A friend's link opens straight on their challenge.
 const invite = SITE && S.readCode(new URLSearchParams(location.search).get('c') || '');
+const cameBy = new URLSearchParams(location.search); Count.begin({ before: save.thrown > 0 || (save.roamed || 0) > 0, phone: matchMedia('(pointer: coarse)').matches, via: (cameBy.get('c') ? 1 : 0) | (cameBy.get('party') ? 2 : 0) });
 const seatCode = SITE && /^[A-Za-z]{5}$/.exec(new URLSearchParams(location.search).get('party') || '')?.[0].toUpperCase();
 if (seatCode) { history.replaceState(null, '', location.pathname); modal(el('h2', { textContent: 'You’re invited!' }), el('p', { textContent: 'A friend wants to play a party game with you.' }), el('button', { id: 'i-go', className: 'big', textContent: 'Join in', onclick: () => joinParty(seatCode) }), el('button', { id: 'i-no', textContent: 'Not now', onclick: closeModal })); }
 else if (invite) {
