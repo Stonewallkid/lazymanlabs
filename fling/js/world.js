@@ -715,6 +715,17 @@ function makeBeam(rad, solid) {
 
 /* ---------- warm air, wind streaks, birds ---------- */
 
+// A coat of a player's colour over a whole island, or anything else. Locked ones shimmer.
+const makeCoat = () => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3, uniforms: { uTime: U.uTime, c: { value: C('#fff') }, lock: { value: 0 }, o: { value: 0 } },
+  vertexShader: 'varying vec3 w,n; void main(){ vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; n=normalize(mat3(modelMatrix)*normal+vec3(0.,1e-5,0.)); gl_Position=projectionMatrix*viewMatrix*p; }',
+  fragmentShader: `uniform float uTime,lock,o; uniform vec3 c; varying vec3 w,n; float h(vec2 p){ p=fract(p*vec2(.1031,.103)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
+  void main(){ float d=length(cameraPosition-w), li=.62+.38*clamp(n.y,0.,1.); vec3 k=c*li*1.12; float a=.78+.05*sin(uTime*2.4); float sea=smoothstep(-.4,.9,w.y); a*=sea;
+    if(lock>.5){ float q=dot(w,vec3(.09,.16,.07))-uTime*1.5; float band=pow(max(sin(q),0.),14.)+.55*pow(max(sin(q*1.7+2.),0.),22.); vec2 g=floor(w.xz*.9+w.y*.9); float tw=step(.93,h(g))*pow(max(sin(uTime*3.+h(g+7.)*40.),0.),6.); k=mix(k,vec3(1.,.97,.85)*1.35,clamp(band*.85+tw,0.,1.)); a=max(a,(band*.8+tw)*sea); }
+    gl_FragColor=vec4(k,a*o*(1.-smoothstep(500.,900.,d)*.5)); ${TONE} }`,
+});
+const coatOn = (mesh, m) => { const q = new THREE.Mesh(mesh.geometry, m); q.renderOrder = 1; q.isCoat = true; mesh.add(q); };
+
 function makeThermal(th) {
   const g = new THREE.Group(), smoke = th.smoke;
   const m = new THREE.ShaderMaterial({
@@ -856,7 +867,7 @@ export function createWorld(renderer) {
 
     bestLine = null; if (c.haul) for (let d = 250; d <= 4000; d += 250) group.add(line(d, `${d.toLocaleString()} m`, ['#ef3e2c', '#fff9ec'], d % 1000 ? '#fff9ec' : '#ef3e2c', d % 1000 ? '#0b3344' : '#ffffff'));
     const flush = () => { for (const k in put) { scatter(k, put[k]); put[k] = []; } };
-    const land = (key, h, R, place, rings) => { const m = new THREE.Mesh(landGeometry(h, R, place, rings, key === 'gap' ? 220 : 128), landMat(key, world)); m.receiveShadow = m.castShadow = true; group.add(m); };
+    const land = (key, h, R, place, rings) => { const m = new THREE.Mesh(landGeometry(h, R, place, rings, key === 'gap' ? 220 : 128), landMat(key, world)); m.receiveShadow = m.castShadow = true; group.add(m); return m; };
     const same = (x, z) => [x, z];
     land('home', S.homeHeight, 36, same);
     seedLand(S.homeHeight, 14, same, [['tuft', 420, 11, 14, 0.7, 1.3], ['bush', 5, 11, 14, 0.6, 1], ['rock', 7, 11, 14, 0.3, 0.8]], (x, z, k) => k === 'tuft' ? Math.hypot(x, z + 5) < 1.6 : z < 3.5 && Math.abs(x) < 6.5);
@@ -880,14 +891,14 @@ export function createWorld(renderer) {
     if (world === 7) for (const k in PLAN) { PLAN[k].find(q => q[0] === 'tuft')[1] *= 0.1; const q = PLAN[k].find(q => q[0] === 'palm'); if (q) q[1] = Math.min(q[1], 3); }
     if (world === 1) for (const k in PLAN) { PLAN[k].find(q => q[0] === 'tuft')[1] *= 0.16; PLAN[k].push(['penguin', 4, 1, 30, 0.8, 1.15]); }
     for (const I of c.islands) {
-      const place = (u, w) => S.toWorld(I, u, w), T = I.T, decal = makeTarget(I), beam = makeBeam(T.bull, world === 3 || (world === 4 && !M.stars));
+      const place = (u, w) => S.toWorld(I, u, w), T = I.T, decal = makeTarget(I), beam = makeBeam(T.bull, world === 3 || (world === 4 && !M.stars)); let skin = null;
       if (T.move) {
         const m = { whale: makeWhale, duck: makeDuck, ship: makeShip }[I.type](world), hub = new THREE.Group(); hub.add(m, decal); hub.model = m; hub.I = I; hub.rotation.y = -I.a; hub.h0 = T.h(...T.move(0), 0);
-        m.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); group.add(hub); movers.push(hub); sea.u.uMovS.value[movers.length - 1].set(...{ whale: [21, 8.6], duck: [11.6, 9.6], ship: [20.5, 7.2] }[I.type]);
+        m.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); group.add(hub); movers.push(hub); skin = m; sea.u.uMovS.value[movers.length - 1].set(...{ whale: [21, 8.6], duck: [11.6, 9.6], ship: [20.5, 7.2] }[I.type]);
       }
       else {
         const h = (u, w) => T.h(u, w, 0);
-        land(I.type, h, T.R, place, I.type === 'volcano' ? 100 : I.type === 'gap' ? 130 : 84);
+        skin = land(I.type, h, T.R, place, I.type === 'volcano' ? 100 : I.type === 'gap' ? 130 : 84);
         seedLand(h, T.R, place, PLAN[I.type], (u, w, k) => { const d = Math.hypot(u, w); if (k === 'tuft') return d < T.ring + 0.6; if (d < T.ring + 3) return true; if (I.type === 'lighthouse' && Math.hypot(u - S.LAMP.u, w - S.LAMP.w) < 7) return true; if (I.type === 'mill' && Math.hypot(u, w - S.MILL.w) < 5) return true; if (I.type === 'gap' && k === 'palm' && Math.abs(u) < 12) return true; if (k === 'penguin') return d > T.ring + 9; return k === 'palm' && w < -4 && Math.abs(u) < 14; });
         group.add(decal);
       }
@@ -895,7 +906,7 @@ export function createWorld(renderer) {
       if (I.type === 'arch') { const a = makeArch(world); a.position.set(I.x, 0, I.z); a.rotation.y = -I.a; a.castShadow = a.receiveShadow = true; group.add(a); }
       if (I.type === 'lighthouse') { const a = makeLighthouse(), [x, z] = place(S.LAMP.u, S.LAMP.w); a.position.set(x, T.h(S.LAMP.u, S.LAMP.w) - 0.4, z); a.rotation.y = -I.a; a.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); group.add(a); }
       if (I.type === 'mill') { mill = makeMill(world); const [x, z] = place(0, S.MILL.w); mill.position.set(x, T.h(0, S.MILL.w) - 0.3, z); mill.rotation.y = -I.a; mill.rotor.position.y = S.MILL.hubY - mill.position.y; mill.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); group.add(mill); }
-      beam.position.set(I.x, T.move ? 0 : T.h(0, 0, 0), I.z); group.add(beam); targets.push({ I, beam, decal });
+      beam.position.set(I.x, T.move ? 0 : T.h(0, 0, 0), I.z); group.add(beam); targets.push({ I, beam, decal, skin, gold: beam.material.uniforms.c.value.clone() });
     }
     flush();
     for (const th of c.thermals) { const t = makeThermal(th); thermals.push(t); group.add(t); }
@@ -979,6 +990,7 @@ export function createWorld(renderer) {
     for (const p of peaks) { p.star.rotation.y = t * 1.8; p.star.position.y = 7 + Math.sin(t * 2 + p.I.far) * 0.4; }
     boats.forEach((b, i) => { if (b.air) { b.position.y = b.y0 + Math.sin(t * 0.4 + i * 2) * 2.5; b.rotation.y = t * 0.1 + i; return; } b.position.y = Math.sin(t * 1.1 + i) * 0.15; b.rotation.z = Math.sin(t * 0.9 + i * 2) * 0.05; b.rotation.x = Math.sin(t * 0.7 + i) * 0.06; });
     puff -= dt; if (puff < 0 && crater) { puff = 0.5; const I = crater; if (camera.position.distanceTo(v.set(I.x, 20, I.z)) < 330) fx.emit(1, () => ({ x: I.x + (Math.random() - 0.5) * 9, y: 17, z: I.z + (Math.random() - 0.5) * 9, vy: 4.5, vx: U.uGust.value.x * 1.4, vz: U.uGust.value.y * 1.4, g: -0.4, drag: 0.1, size: 3, grow: 9, a: 0.26, max: 7, c: '#efe2de' })); }
+    if (dt > 0) for (const q of targets) if (q.owner?.lock && Math.random() < dt * 7) { const [x, z] = S.targetCentre(q.I, t), a = Math.random() * TAU, d = Math.random() * 26; if (camera.position.distanceTo(v.set(x, 8, z)) < 480) fx.emit(1, () => ({ x: x + Math.cos(a) * d, y: 3 + Math.random() * 16, z: z + Math.sin(a) * d, vy: 2.5, g: -0.4, drag: 0.4, size: 1.1, grow: -0.7, max: 1.3, a: 1, c: Math.random() > 0.5 ? '#ffffff' : q.owner.colour })); }
     fx.tick(dt); placeSpot(t);
   }
   return {
@@ -999,6 +1011,13 @@ export function createWorld(renderer) {
     // Party games: a circle on the ground (for FLING, 15 ft around the shot) and the path a shot flew.
     spot(s) { spotAt = s; hoop.visible = !!s; }, trace(all) { const path = all?.filter(q => Math.hypot(q[0], q[2]) > 22); crumbs.visible = !!path?.length; if (!crumbs.visible) return; crumbs.count = Math.min(160, path.length); for (let i = 0; i < crumbs.count; i++) crumbs.setMatrixAt(i, dot4.makeTranslation(...path[i])); crumbs.instanceMatrix.needsUpdate = true; crumbs.computeBoundingSphere(); },
     bestAt(d) { if (bestLine) { group.remove(bestLine); bestLine.children[0].geometry.dispose(); } bestLine = null; if (course.haul && d > 60) group.add(bestLine = line(d, 'Your best', ['#ffd23f'], '#ffd23f', '#0b3344')); },
+    // Island Grab: paint island i in its owner's colour, or give it back with null.
+    own(i, colour, lock) {
+      const t = targets[i]; if (!t) return; if (!colour) { if (t.coat) t.coat.uniforms.o.value = 0; t.beam.material.uniforms.c.value.copy(t.gold); t.owner = null; return; }
+      if (!t.coat) { t.coat = makeCoat(); const L = []; t.skin?.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.isCoat && !o.material.transparent) L.push(o); }); L.forEach(o => coatOn(o, t.coat)); }
+      t.coat.uniforms.c.value.set(colour); t.coat.uniforms.o.value = 1; t.coat.uniforms.lock.value = lock ? 1 : 0; t.beam.material.uniforms.c.value.set(colour); t.owner = { colour, lock };
+    },
+    disown() { targets.forEach((_, i) => this.own(i, null)); },
     streaks(o) { streaks.u.uO.value = o; },
     blob(x, z, r, a) { sea.u.uBlob.value.set(x, z, r, a); },
   };

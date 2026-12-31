@@ -141,7 +141,7 @@ function leavePlane(k, d) {
   const i = parked.findIndex(g => g.far === k); if (i >= 0) scrap(parked.splice(i, 1)[0]); world.claim(k, true); sync(); return true;
 }
 const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks, badges: save.badges, stats: save.stats, roam: save.roam });
-function clearWrecks() { wrecks.forEach(scrap); wrecks = []; parkPlanes(); }
+function clearWrecks() { world.disown(); wrecks.forEach(scrap); wrecks = []; parkPlanes(); }
 const scrap = g => { g.removeFromParent(); g.traverse(o => o.geometry?.dispose()); };
 const LOGO = { nose: 'cardboard', wings: 'paper', tail: 'cardboard' }; // the glider on the icon and the front page, with nobody in it
 function newGlider(logo) { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(logo ? LOGO : R ? me().build : myBuild(), (R && me().pilot) || save.pilot); mendNormals(glider); glider.frog.visible = !logo; scene.add(glider); }
@@ -217,6 +217,7 @@ const starsOf = (w, n) => save.levels[`${w}-${n}`] || 0, STARS = n => '★'.repe
 const keep = () => { if (R?.tut || R?.taught) return store(); save.round = R && !R.party?.over && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
 
 function hud() {
+  scoreboard();
   const p = me(), many = R.players.length > 1;
   const L = level(), lv = R.level; $('total').textContent = R.party ? standing(turn).replace('–', '') : runs() ? R.tally.toLocaleString() + (task().kind === 'far' ? ' m' : '') : !L || L.kind === 'score' ? S.cardScore(p.card) : lv.best + ({ far: ' m', reach: ' m' }[L.kind] || '');
   $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : R.party || R.tut || R.taught ? p.name : R.haul ? 'Long Haul' : R.daily ? 'Today’s challenge' : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
@@ -263,7 +264,7 @@ function drawShop() {
 
 function openAim(newOne) {
   lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; if (R.party) partyMarks();
-  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Slide sideways to aim. Further back means more power. Aim for the painted rings.'] : taskText(); $('task').hidden = !says; if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`, ...(R.party ? [chips()] : []));
+  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Slide sideways to aim. Further back means more power. Aim for the painted rings.'] : taskText(); $('task').hidden = !says; if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`);
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
   hint(save.thrown < 2 && !tut() ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
 }
@@ -664,7 +665,13 @@ function partyMarks() { // what to aim at: the gold circle, the path the shot fl
   if (s) { world.trace(s.path); if (s.i >= 0 && s.ring >= 25) world.mark(s.i, s.d, s.u, s.w); else if (s.i >= 0) world.spot({ ...s, r: P.NEAR }); }
   else if (g.lead) world.spot({ i: -1, x: g.lead.x, z: g.lead.z, r: 1.2 });
 }
-const partyBeam = i => { const g = R.party; return g.game === 'horse' ? (g.shot ? g.shot.i === i : !g.used.includes('i' + i)) : g.game === 'closest' ? P.targetOf(g) === i : g.game === 'grab' ? g.owners[i]?.p !== turn : false; };
+const partyBeam = i => { const g = R.party; return g.game === 'horse' ? (g.shot ? g.shot.i === i : !g.used.includes('i' + i)) : g.game === 'closest' ? P.targetOf(g) === i : g.game === 'grab' ? !P.locked(g.owners[i]) : false; };
+// The running score, and in Island Grab every island in its owner's colour.
+function scoreboard() {
+  const g = R?.party, b = $('pboard'); b.hidden = !g; if (!g) return; const next = R.online ? P.may(g) : P.may(g).slice(0, 1), top = { closest: `Round ${g.n + 1}${g.len ? ` of ${g.len}` : ''}`, grab: `Throw ${Math.min(g.n + 1, g.len || P.GRAB_ROUNDS)} of ${g.len || P.GRAB_ROUNDS}`, knockout: `Round ${g.n + 1}` }[g.game];
+  b.replaceChildren(...(top && !g.over ? [el('small', { textContent: top })] : []), ...g.players.map((q, i) => { const locks = g.owners.filter(o => o?.p === i && P.locked(o)).length, d = el('div', { className: `${next.includes(i) ? 'now ' : ''}${q.out ? 'out' : ''}` }, el('i'), el('span', { textContent: q.name }), el('b', { textContent: q.out ? 'out' : standing(i) }), ...(locks ? [el('em', { textContent: locks, title: `${locks} locked`, ariaLabel: `${locks} locked` })] : [])); d.style.setProperty('--c', COLOURS[i]); return d; }));
+  if (g.game === 'grab') g.owners.forEach((o, i) => world.own(i, o ? COLOURS[o.p] : null, P.locked(o)));
+}
 function seat(g, online) { // puts this game's players around the table, keeping each one's own glider and pilot
   const old = R?.party ? R.players : [], crew = [save.pilot, ...Object.keys(S.PILOTS).filter(k => k !== save.pilot && open('pilot', k))];
   R = { seed: g.seed, world: g.world, classic: false, rival: null, party: g, online, players: g.players.map((q, i) => { const own = old[i]?.own || { ...myBuild() }; return { name: q.name, card: old[i]?.card || S.newCard(1e9), own, build: own, pilot: online ? (i === online.you ? save.pilot : Object.keys(S.PILOTS)[(i + 1) % 12]) : crew[i % crew.length] }; }) };
@@ -680,8 +687,8 @@ function partySettle(r, flown, news) {
   const g = R.party, I = course.islands[r.island], T = course.islands[P.targetOf(g)], [mu, mw] = I?.T.move ? I.T.move(sim.t) : [0, 0], [u, w] = I ? S.toLocal(I, sim.x, sim.z) : [0, 0], [tx, tz] = T ? S.targetCentre(T, sim.t) : [0, 0], step = Math.max(1, Math.ceil(path.length / 150));
   const t = P.cleanThrow({ i: r.island, f: r.far ?? -1, ring: r.points, d: r.dist, u: u - mu, w: w - mw, x: sim.x, z: sim.z, to: T ? Math.hypot(sim.x - tx, sim.z - tz) : 0, flown, peak: !!r.peak, build: S.SLOTS.map(k => me().build[k]), path: path.filter((_, i) => i % step === 0).map(q => [q.x, q.y, q.z]) }), stamp = P.stamp(g), from = g.e;
   const next = structuredClone(g); P.throwOne(next, turn, t); R.party = next; const won = next.events.filter(e => e.id > from).map(e => e.k); // shown at once; the service has the last word when playing online
-  $('rhead').textContent = won.includes('win') ? 'That’s the game!' : won.includes('letter') ? `${next.word.slice(0, next.players[turn].letters)}!` : won.includes('match') ? 'Matched it!' : won.includes('set') ? 'Match that!' : won.includes('claim') ? 'Yours!' : won.includes('nope') ? 'No shot!' : g.game === 'closest' && next.lead?.p === turn ? 'In the lead!' : $('rhead').textContent.replace(/^\+\d+ /, '');
-  $('rtext').textContent = told(from).join(' '); lastE = next.e; $('rnews').append(chips()); $('rbuild').hidden = true;
+  $('rhead').textContent = won.includes('win') ? 'That’s the game!' : won.includes('letter') ? `${next.word.slice(0, next.players[turn].letters)}!` : won.includes('match') ? 'Matched it!' : won.includes('set') ? 'Match that!' : won.includes('claim') ? (r.points === 100 ? 'Locked!' : 'Yours!') : won.includes('nope') ? 'No shot!' : g.game === 'closest' && next.lead?.p === turn ? 'In the lead!' : $('rhead').textContent.replace(/^\+\d+ /, '');
+  $('rtext').textContent = told(from).join(' '); lastE = next.e; $('rbuild').hidden = true;
   const can = P.may(next); $('rnext').textContent = next.over ? 'See who won' : R.online ? 'Next' : can[0] === turn ? 'Throw again' : `Pass to ${next.players[can[0]].name}`; keep(); hud();
   if (R.online) sending = sendThrow(R.online.code, { throw: t, stamp });
 }
@@ -696,7 +703,7 @@ async function openWait() {
   const draw = () => {
     const g = R.party, can = P.may(g), mine = can.includes(R.online.you), names = can.map(i => g.players[i].name), lines = told().slice(-4); hud(); partyMarks();
     $('rhead').textContent = g.over ? 'That’s the game!' : mine ? 'Your turn!' : g.players[R.online.you].out ? 'You’re out!' : `${names.length > 1 ? 'Others are' : `${names[0]} is`} up`; $('rtext').textContent = lines.join(' ') || (g.shot || g.game !== 'horse' ? 'Waiting for their throw.' : 'Waiting for them to set a shot.');
-    $('rnews').replaceChildren(chips(), ...(!mine && !g.over ? bell('w-bell') : []), ...(idle > 600 && !mine && !g.over ? [el('button', { id: 'w-drop', textContent: `Carry on without ${names.join(' and ')}`, onclick: async () => { try { takeIn(await B.party(`/${code}/drop`, {})); } catch {} if (ok()) draw(); } })] : [])); $('rnext').hidden = !mine && !g.over; $('rnext').textContent = g.over ? 'See who won' : 'Take your throw';
+    $('rnews').replaceChildren(...(!mine && !g.over ? bell('w-bell') : []), ...(idle > 600 && !mine && !g.over ? [el('button', { id: 'w-drop', textContent: `Carry on without ${names.join(' and ')}`, onclick: async () => { try { takeIn(await B.party(`/${code}/drop`, {})); } catch {} if (ok()) draw(); } })] : [])); $('rnext').hidden = !mine && !g.over; $('rnext').textContent = g.over ? 'See who won' : 'Take your throw';
     return mine || g.over;
   };
   if (sending) { $('rhead').textContent = 'Sending…'; $('rtext').textContent = ''; $('rnews').replaceChildren(); $('rnext').hidden = true; const v = await sending; if (!ok()) return; if (!v) { $('rhead').textContent = 'No connection'; $('rtext').textContent = 'Your throw hasn’t been sent. Check your signal, then try again.'; $('rnext').hidden = false; $('rnext').textContent = 'Try again'; sending = null; R.online.seq = -1; return void refresh(code); } sending = null; R.online.seq = -1; takeIn(v); }
@@ -712,7 +719,7 @@ function partyResults(g) {
   const rank = p => (g.winners.includes(p) ? 1e9 : 0) + (g.players[p].left ? -1e8 : 0) + (g.game === 'closest' ? g.players[p].score * 1e4 - (g.players[p].off || 0) : g.game === 'grab' ? sc[p] * 1e4 : g.game === 'horse' ? -g.players[p].letters * 1e4 + all(p).length : all(p).length * 1e4 + sum(nums(p)) / 1e3), order = g.players.map((_, p) => p).sort((a, b) => rank(b) - rank(a));
   const score = p => ({ closest: () => plural(g.players[p].score, 'point'), grab: () => plural(g.owners.filter(o => o?.p === p).length, 'island'), horse: () => standing(p) === '–' ? 'No letters' : standing(p), knockout: () => (g.players[p].lives > 0 ? '♥'.repeat(g.players[p].lives) : 'Out') })[g.game]();
   const out = [el('ol', { className: 'podium' }, ...order.map((p, k) => { const li = el('li', { className: g.winners.includes(p) ? 'best' : '' }, portrait2(R.players[p].pilot), el('div', {}, el('b', { textContent: g.players[p].name }), el('small', { textContent: g.players[p].left ? 'Left the game' : line(p) })), el('strong', { textContent: score(p) })); li.style.setProperty('--c', COLOURS[p]); li.dataset.place = ordinal(k + 1); return li; }))];
-  if (g.game === 'grab') { out.push(el('h3', { textContent: 'The final map' }), el('div', { className: 'isles' }, ...g.owners.map((o, i) => { const d = el('div', {}, el('b', { textContent: placeName(i, -1) }), el('span', { textContent: o ? g.players[o.p].name : 'Nobody' }), el('small', { textContent: o ? (P.RINGS[o.ring] || 'outside the rings') : 'unclaimed' })); if (o) d.style.setProperty('--c', COLOURS[o.p]); else d.className = 'none'; return d; }))); return out; }
+  if (g.game === 'grab') { out.push(el('h3', { textContent: 'The final map' }), el('div', { className: 'isles' }, ...g.owners.map((o, i) => { const d = el('div', {}, el('b', { textContent: placeName(i, -1) }), el('span', { textContent: o ? g.players[o.p].name : 'Nobody' }), el('small', { textContent: P.locked(o) ? 'red centre, locked' : o ? (P.RINGS[o.ring] || 'outside the rings') : 'unclaimed' })); if (o) d.style.setProperty('--c', COLOURS[o.p]); else d.className = 'none'; return d; }))); return out; }
   if (!rows.length) return out; const cols = g.players.map((_, p) => p), t = el('table', { className: 'rounds' + (N > 3 ? ' tight' : '') }), head = el('tr', {}, el('th', { textContent: g.game === 'horse' ? 'Shot' : 'Round' }), ...cols.map(p => { const h = el('th', { textContent: g.players[p].name }); h.style.setProperty('--c', COLOURS[p]); h.className = 'who'; return h; }));
   const body = rows.map((q, i) => { const label = g.game === 'horse' ? (q.i < 0 && q.f < 0 ? 'Missed' : `${placeName(q.i, q.f)}${P.RINGS[q.ring] ? `, ${P.RINGS[q.ring]}` : ''}`) : g.game === 'closest' ? `${i + 1}. ${placeName(q.i, -1)}` : `${i + 1}`;
     return el('tr', {}, el('td', { textContent: label }), ...cols.map(p => { const v = q.v?.[p]; if (g.game === 'horse') return el('td', { className: q.set === p ? (q.i < 0 && q.f < 0 ? 'lose' : 'win') : v === 'ok' ? 'ok' : v ? 'lose' : '', textContent: q.set === p ? (q.i < 0 && q.f < 0 ? '✕' : 'Set') : v === 'ok' ? '✓' : v || '' }); return el('td', { className: q.win === p ? 'win' : q.lose === p ? 'lose' : '', textContent: v === undefined ? '' : v.toLocaleString() + (N > 3 ? '' : g.game === 'closest' ? ' ft' : ' m') }); })); });
@@ -937,7 +944,7 @@ function drawMap() {
 }
 const path = []; let labels = [];
 function makeLabels() { labels = [...course.islands, ...course.far].map(I => { const s = el('small'), e = el('div', { className: 'lab' }, I.name, s); e.style.display = 'none'; return { I, e, s }; }); $('labels').replaceChildren(...labels.map(l => l.e)); }
-function labelText() { for (const l of labels) { const b = l.I.T ? me().card.best[l.I.i] : 0; l.e.className = l.I.T ? 'lab s' + b : 'lab' + (save.planes[planeKey(l.I.far)] ? ' s50' : ''); l.b = b; } }
+function labelText() { for (const l of labels) { const b = l.I.T ? me().card.best[l.I.i] : 0; l.e.className = l.I.T ? 'lab s' + b : 'lab' + (save.planes[planeKey(l.I.far)] ? ' s50' : ''); l.b = b; l.tag = null; } }
 const pv = V(0, 0, 0), HI = { sandbar: 12, whale: 13, mesa: 30, arch: 23, volcano: 33, lighthouse: 32, duck: 19, needle: 33, gap: 33, bowl: 21, mill: 33, ship: 33 };
 function placeLabels() {
   const vis = R && (screen === 'aim' || (screen === 'fly' && sim && sim.phase === 'fly'));
@@ -945,7 +952,8 @@ function placeLabels() {
   for (const l of labels) {
     const [x, z] = l.I.T ? S.targetCentre(l.I, time) : [l.I.x, l.I.z], o = sim && screen === 'fly' ? sim : rig, d = Math.hypot(x - o.x, z - o.z); pv.set(x, l.I.T ? HI[l.I.type] : 22, z).project(camera);
     const ok = vis && pv.z < 1 && Math.abs(pv.x) < 1.02 && Math.abs(pv.y) < 1.05 && (l.I.T ? screen === 'aim' || (d > 55 && d < 420) : screen === 'fly' && d < 460 && d > 70); l.e.style.display = ok ? '' : 'none'; if (!ok) continue;
-    const own = l.I.T && R.party?.owners[l.I.i], t = own ? `${R.party.players[own.p].name}, ${P.RINGS[own.ring] || 'no ring'}` : screen === 'aim' ? `${Math.round(d)} m${l.b ? `, ${l.b} points` : ''}` : `${Math.round(d)} m${!l.I.T && save.planes[planeKey(l.I.far)] ? ', your plane' : ''}`; if (l.t !== t) { l.s.textContent = l.t = t; l.w = l.e.offsetWidth; l.h = l.e.offsetHeight + 6; }
+    const own = l.I.T && R.party?.owners[l.I.i], t = own ? `${R.party.players[own.p].name}, ${P.locked(own) ? 'locked' : P.RINGS[own.ring] || 'no ring'}` : screen === 'aim' ? `${Math.round(d)} m${l.b ? `, ${l.b} points` : ''}` : `${Math.round(d)} m${!l.I.T && save.planes[planeKey(l.I.far)] ? ', your plane' : ''}`; if (l.t !== t) { l.s.textContent = l.t = t; l.w = l.e.offsetWidth; l.h = l.e.offsetHeight + 6; }
+    const tag = own ? COLOURS[own.p] : ''; if (l.tag !== tag) { l.tag = tag; l.e.classList.toggle('owned', !!tag); l.e.style.setProperty('--c', tag || 'transparent'); }
     list.push({ l, x: (pv.x * 0.5 + 0.5) * W, y: (0.5 - pv.y * 0.5) * H, d });
   }
   // the nearer label keeps its place; others step aside, and none hide behind the score or map

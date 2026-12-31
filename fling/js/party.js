@@ -5,7 +5,7 @@ export const FEET = 3.28084, NEAR = 15 / FEET; // how close a FLING match has to
 export const GAMES = {
   horse: { name: 'FLING', blurb: 'Match the shot or get a letter.', rules: ['One player sets a shot, with any glider. It has to land dry.', 'If it’s in the rings, everyone else has to hit that ring or better. Outside the rings, they have to land within 15 ft of it. On a far island, landing anywhere on it counts.', 'Everyone gets the same glider and wind, and can see the path it flew.', 'Miss and you get a letter. Spell the word and you’re out.', 'The setter keeps going until they miss, but can’t use the same island twice.'] },
   closest: { name: 'Closest', blurb: 'One target. Nearest gets the point.', rules: ['Every round picks a target and a glider, the same for everyone.', 'You get one throw each. Closest to the middle wins the point, even if you’re in the water.', 'Most points at the end wins. A tie goes to whoever was closer overall.'] },
-  grab: { name: 'Island Grab', blurb: 'Claim islands. Steal them back.', rules: ['Land on an island to claim it.', 'Hit a better ring to steal it from someone else.', 'When the throws run out, most islands wins.'] },
+  grab: { name: 'Island Grab', blurb: 'Claim islands. Steal them back.', rules: ['Land on an island to claim it.', 'Hit a better ring to steal it from someone else.', 'A red centre locks it. Nobody can take it off you.', 'When the throws run out, most islands wins.'] },
   knockout: { name: 'Knockout', blurb: 'Shortest flight loses a life.', rules: ['Everyone flies the same glider as far as they can.', 'The shortest flight each round loses a life.', 'Last one flying wins.'] },
 };
 // How long a game lasts. The host picks; the middle one is what you get otherwise.
@@ -45,6 +45,8 @@ export function matches(s, t) {
   const same = s.i >= 0 ? t.i === s.i : t.f === s.f, d = same && s.i >= 0 ? Math.hypot(t.u - s.u, t.w - s.w) : Math.hypot(t.x - s.x, t.z - s.z);
   if (s.f >= 0) return { ok: same && (!s.peak || t.peak), d }; if (s.ring >= 25) return { ok: same && t.ring >= s.ring, d }; return { ok: same && d <= NEAR, d };
 }
+export const locked = o => !!o && o.ring === 100;
+const countUp = g => { const s = grabScores(g), top = Math.max(...alive(g).map(p => s[p])); win(g, alive(g).filter(p => s[p] === top)); };
 const PLAY = {
   horse(g, p, t) {
     if (!g.shot) {
@@ -62,7 +64,7 @@ const PLAY = {
   grab(g, p, t) {
     const o = t.i >= 0 && g.owners[t.i]; if (t.i < 0) return note(g, 'wet', p);
     if (o && (o.p === p ? t.ring <= o.ring : t.ring <= o.ring)) return note(g, 'held', p, { i: t.i, from: o.p, ring: o.ring });
-    g.owners[t.i] = { p, ring: t.ring }; { const P = g.players[p]; P.claims = (P.claims || 0) + 1; if (o && o.p !== p) P.steals = (P.steals || 0) + 1; } note(g, 'claim', p, { i: t.i, ring: t.ring, from: o && o.p !== p ? o.p : -1 });
+    g.owners[t.i] = { p, ring: t.ring }; { const P = g.players[p]; P.claims = (P.claims || 0) + 1; if (o && o.p !== p) P.steals = (P.steals || 0) + 1; } note(g, 'claim', p, { i: t.i, ring: t.ring, from: o && o.p !== p ? o.p : -1 }); if (g.owners.every(q => locked(q))) countUp(g); // nothing left to fight over
   },
 };
 const END = {
@@ -71,7 +73,7 @@ const END = {
     if (!g.len) { if (g.players[ps[0]].score >= TO_WIN) win(g, [ps[0]]); return; } // a game started before lengths could be chosen
     if (g.n + 1 >= g.len) { const top = Math.max(...alive(g).map(p => g.players[p].score)); win(g, alive(g).filter(p => g.players[p].score === top).sort((a, b) => (g.players[a].off || 0) - (g.players[b].off || 0)).slice(0, 1)); } },
   knockout(g) { const ps = Object.keys(g.thrown).map(Number).filter(p => !g.players[p].out).sort((a, b) => g.thrown[a] - g.thrown[b]); if (!ps.length) return; const P = g.players[ps[0]]; P.lives--; jot(g, { win: ps.at(-1), lose: ps[0], v: Object.fromEntries(ps.map(p => [p, Math.round(g.thrown[p])])) }); note(g, 'life', ps[0], { left: P.lives }); if (P.lives <= 0) { P.out = true; note(g, 'out', ps[0]); } },
-  grab(g) { if (g.n + 1 < (g.len || GRAB_ROUNDS)) return; const s = grabScores(g), top = Math.max(...alive(g).map(p => s[p])); win(g, alive(g).filter(p => s[p] === top)); },
+  grab(g) { if (g.n + 1 < (g.len || GRAB_ROUNDS)) return; countUp(g); },
 };
 // Islands first; the rings they were won with only break ties.
 export const grabScores = g => g.players.map((_, p) => g.owners.reduce((a, o) => a + (o?.p === p ? 1 + o.ring / 1000 : 0), 0));
@@ -110,8 +112,8 @@ export function tell(g, e, place) {
     case 'flew': return `${N} flew ${e.m.toLocaleString()} m.`;
     case 'life': return `${N} was shortest${e.left > 0 ? ` and has ${e.left} ${e.left === 1 ? 'life' : 'lives'} left` : ''}.`;
     case 'wet': return `${N} missed every island.`;
-    case 'held': return e.from === e.p ? `${N} already holds ${at()}.` : `${g.players[e.from].name} keeps ${at()}. ${N} needed better than ${RINGS[e.ring] ? `the ${RINGS[e.ring]}` : 'that'}.`;
-    case 'claim': return e.from >= 0 ? `${N} stole ${at()} from ${g.players[e.from].name}!` : `${N} claimed ${at()}.`;
+    case 'held': return e.from === e.p ? `${N} already holds ${at()}.` : e.ring === 100 ? `${at()} is locked. ${g.players[e.from].name} hit the red centre.` : `${g.players[e.from].name} keeps ${at()}. ${N} needed better than ${RINGS[e.ring] ? `the ${RINGS[e.ring]}` : 'that'}.`;
+    case 'claim': return (e.from >= 0 ? `${N} stole ${at()} from ${g.players[e.from].name}` : `${N} claimed ${at()}`) + (e.ring === 100 ? ' and locked it!' : e.from >= 0 ? '!' : '.');
     case 'out': return `${N} is out!`; case 'quit': return `${N} left the game.`; case 'win': return g.winners.length > 1 ? 'It’s a tie!' : `${N} wins!`;
   }
   return '';
