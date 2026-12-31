@@ -155,20 +155,20 @@ export function stats(b) {
 
 export const STARTERS = ['cardboard', 'balsa', 'rubber', 'gum'];
 export const PILOTS = {
-  frog: 'Fitz the frog', penguin: 'Pip the penguin', duckling: 'Dot the duckling', cat: 'Miso the cat', raccoon: 'Bandit the raccoon', robot: 'Bolt the robot',
+  penguin: 'Pip the penguin', frog: 'Fitz the frog', duckling: 'Dot the duckling', cat: 'Miso the cat', raccoon: 'Bandit the raccoon', robot: 'Bolt the robot',
   dino: 'Chomp the dino', pumpkin: 'Jack the pumpkin', alien: 'Zib the alien', ghost: 'Boo the ghost', astronaut: 'Nova the astronaut', unicorn: 'Glim the unicorn',
 };
 export const TRAILS = { white: 'Vapour', smoke: 'Red smoke', bubbles: 'Bubbles', sparks: 'Sparks', hearts: 'Hearts', rainbow: 'Rainbow', fire: 'Fire', stars: 'Stardust' };
 // Career points: everything you ever score adds up and opens the next thing. Each step is a little longer.
 export const TRACK = [
-  ['pilot', 'penguin'], ['mat', 'foil'], ['trail', 'smoke'], ['world', 1], ['pilot', 'duckling'], ['mat', 'bubble'], ['trail', 'bubbles'], ['mat', 'paper'], ['world', 4],
+  ['pilot', 'frog'], ['mat', 'foil'], ['trail', 'smoke'], ['world', 1], ['pilot', 'duckling'], ['mat', 'bubble'], ['trail', 'bubbles'], ['mat', 'paper'], ['world', 4],
   ['pilot', 'cat'], ['mat', 'leaf'], ['trail', 'sparks'], ['world', 2], ['mat', 'can'], ['pilot', 'raccoon'], ['mat', 'toast'], ['trail', 'hearts'], ['world', 5],
   ['pilot', 'robot'], ['mat', 'balloon'], ['pilot', 'dino'], ['world', 3], ['trail', 'rainbow'], ['mat', 'jelly'], ['pilot', 'pumpkin'], ['mat', 'silk'], ['world', 6],
   ['pilot', 'alien'], ['trail', 'fire'], ['mat', 'feather'], ['pilot', 'ghost'], ['world', 7], ['trail', 'stars'], ['pilot', 'astronaut'], ['mat', 'carbon'], ['pilot', 'unicorn'],
 ].map(([kind, id], i) => ({ kind, id, key: `${kind}:${id}`, at: Math.round((250 * (i + 1) + 11 * i * (i + 1)) / 50) * 50 }));
 // What the earlier, shorter track had opened by a given score. Nobody loses anything they had.
 export const earlierUnlocks = points => [[150, 'mat:foil'], [350, 'world:1'], [600, 'mat:bubble'], [900, 'mat:paper'], [1250, 'world:2'], [1650, 'mat:can'], [2100, 'mat:balloon'], [2600, 'world:3'], [3200, 'mat:feather']].filter(t => t[0] <= points).map(t => t[1]);
-const FREE = new Set(['world:0', 'pilot:frog', 'trail:white', ...STARTERS.map(m => 'mat:' + m)]);
+const FREE = new Set(['world:0', 'pilot:penguin', 'trail:white', ...STARTERS.map(m => 'mat:' + m)]);
 export const unlockAt = (kind, id) => (FREE.has(`${kind}:${id}`) ? 0 : (TRACK.find(t => t.key === `${kind}:${id}`)?.at ?? Infinity));
 export const isOpen = (kind, id, points, owned = []) => unlockAt(kind, id) <= points || owned.includes(`${kind}:${id}`);
 export const trackName = t => ({ mat: () => MATERIALS[t.id].name, world: () => WORLDS[t.id].name, pilot: () => PILOTS[t.id], trail: () => `${TRAILS[t.id]} trail` })[t.kind]();

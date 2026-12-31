@@ -28,8 +28,8 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 const KEY = 'scrapwing.v1';
 const blankDay = () => ({ day: 0, tChal: 0, tHaul: 0, tPoints: 0, tFar: 0, tFarBuild: [], tBulls: 0, tSkips: 0, tStars: 0 });
 const blankRec = () => ({ ...blankDay(), nick: '', points: 0, haul: 0, far: 0, farBuild: [], bulls: 0, skips: 0, career: 0, day: 0, dayId: 0, stars: 0, total: 0, badges: 0, finds: 0, owned: null });
-let save = { best: {}, round: null, thrown: 0, mute: false, build: null, names: [], rec: null, seen: 0, planes: {}, stats: null, badges: null, tilt: false, flip: false, levels: {}, peaks: {}, plain: null, pilot: 'frog', trail: 'white' };
-try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+let save = { best: {}, round: null, thrown: 0, mute: false, build: null, names: [], rec: null, seen: 0, planes: {}, stats: null, badges: null, tilt: false, flip: false, levels: {}, peaks: {}, plain: null, pilot: 'penguin', trail: 'white' };
+let known = {}; try { known = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; save = { ...save, ...known }; } catch {}
 if (!save.rec) { // coming from the first version: old best rounds count towards unlocks
   const old = Object.values(save.best).filter(Number.isFinite); save.rec = { ...blankRec(), points: Math.max(0, ...old), career: old.reduce((a, b) => a + b, 0) }; save.best = {}; save.seen = save.rec.career;
 } else save.rec = { ...blankRec(), ...save.rec };
@@ -37,6 +37,8 @@ save.roam = { scrap: 0, own: ['prop'], engine: 'prop', log: {}, best: 0, ...save
 // The unlock track grew and got slower. Whatever the old one had already opened stays open.
 save.rec.tPoints = Math.max(save.rec.tPoints, save.rec.day); // a daily-course round was always a round played today
 if (!Array.isArray(save.rec.owned)) save.rec.owned = S.earlierUnlocks(save.rec.career);
+// The frog was everyone's first pilot until the penguin took over. Whoever started with him keeps him.
+if (save.thrown && !save.rec.owned.includes('pilot:frog')) { save.rec.owned.push('pilot:frog'); if (!known.pilot) save.pilot = 'frog'; }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 A.mute(save.mute);
 
@@ -109,7 +111,7 @@ const open = (kind, id) => S.isOpen(kind, id, career(), save.rec.owned);
 const okBuild = b => S.usable(b, career(), save.rec.owned);
 const level = () => (R?.level ? levelAt(R.level.w, R.level.n) : null);
 const myBuild = () => (okBuild(save.build) ? save.build : DEFAULT);
-if (!open('pilot', save.pilot)) save.pilot = 'frog'; if (!open('trail', save.trail)) save.trail = 'white';
+if (!open('pilot', save.pilot)) save.pilot = 'penguin'; if (!open('trail', save.trail)) save.trail = 'white';
 
 function show(s) { if (s !== 'done') $('again').hidden = false; screen = s; document.body.dataset.screen = s; if (s !== 'aim' && s !== 'fly') hint(''); $('stick').classList.remove('on'); dots.visible = false; }
 function hint(t) { if (t) $('hint').textContent = t; $('hint').classList.toggle('on', !!t); }
@@ -143,8 +145,8 @@ function leavePlane(k, d) {
 const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks, badges: save.badges, stats: save.stats, roam: save.roam });
 function clearWrecks() { world.disown(); wrecks.forEach(scrap); wrecks = []; parkPlanes(); }
 const scrap = g => { g.removeFromParent(); g.traverse(o => o.geometry?.dispose()); };
-const LOGO = { nose: 'can', wings: 'bubble', tail: 'toast' }; // the glider on the icon and the front page, with nobody in it
-function newGlider(logo) { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(logo ? LOGO : R ? me().build : myBuild(), (R && me().pilot) || save.pilot); mendNormals(glider); glider.frog.visible = !logo; scene.add(glider); }
+const LOGO = { nose: 'can', wings: 'bubble', tail: 'toast' }; // the glider on the icon and the front page. Pip flies it
+function newGlider(logo) { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(logo ? LOGO : R ? me().build : myBuild(), logo ? 'penguin' : (R && me().pilot) || save.pilot); mendNormals(glider); scene.add(glider); }
 
 function startRound(at, names, rival) {
   setCourse(at); clearWrecks();
