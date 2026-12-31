@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A 3D boat-handling simulator set at Haulover Inlet, Miami. The player drives progressively bigger and pricier boats through breaking waves while passengers get thrown overboard, engines flood and hulls sink, then moves on to tugs, container ships, cruise ships and sea rescues. Turquoise ocean, bridge, jetties and condos. Like a truck driving simulator, but with boats.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,800&family=Barlow:wght@500;600&display=swap">
-<link rel="stylesheet" href="game.css?v=710d03e6">
+<link rel="stylesheet" href="game.css?v=5dc747b7">
 </head>
 <body class="menu">
 <canvas id="view" aria-label="Game view"></canvas>
@@ -39,7 +39,7 @@
   <div id="divep"><div><span>Air</span><b id="dair"></b></div><div class="bar"><i id="dairb"></i></div><div><span>Depth</span><b id="ddep"></b></div><div><span>Bag</span><b id="dbag"></b></div></div>
   <div id="dockp" style="display:none"></div><button id="warp">Time 1x (Z)</button>
   <p id="toast" role="status"></p><div id="hold"><i></i></div>
-  <div id="touch"><div id="pad"><b></b><i></i></div><div id="thr"><i></i></div><div id="ped"><button id="rev">Back</button><button id="gas">Go</button></div><div id="tb"><button data-k="Space" id="tS">Hold on!</button><button data-k="KeyJ" id="tJ">Toss cargo</button><button data-k="KeyQ" class="sd">Push left</button><button data-k="KeyE" class="sd">Push right</button><button data-k="KeyT" id="tT">Tow line</button><button data-k="KeyG" id="tG" style="display:none">Dive</button><button data-k="KeyF" id="tF">Water cannon</button><button data-k="KeyC" id="tC">View</button></div></div>
+  <div id="touch"><div id="pad"><b></b><i></i></div><div id="thr" role="slider" aria-label="Throttle" aria-orientation="vertical"><i></i><b>Fwd</b><b>Rev</b></div><div id="ped"><button id="rev">Back</button><button id="gas">Go</button></div><div id="tb"><button data-k="Space" id="tS">Hold on!</button><button data-k="KeyJ" id="tJ">Toss cargo</button><button data-k="KeyQ" class="sd">Push left</button><button data-k="KeyE" class="sd">Push right</button><button data-k="KeyT" id="tT">Tow line</button><button data-k="KeyG" id="tG" style="display:none">Dive</button><button data-k="KeyF" id="tF">Water cannon</button><button data-k="KeyC" id="tC">View</button></div></div>
   <button id="pauseb">Pause</button>
 </div>
 
@@ -49,6 +49,6 @@
 <div id="modal" role="dialog" aria-modal="true"><div id="sheet"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script src="game.js?v=c6b0e272"></script>
+<script src="game.js?v=9e88e1c1"></script>
 </body>
 </html>
