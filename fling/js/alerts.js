@@ -1,11 +1,11 @@
 // Turn alerts on this phone. Only on the website; the browser and the player both have to agree.
-import { alerts as call, onSite } from './board.js';
+import { alerts as call, onSite } from './board.js'; import { app } from './native.js';
 const ua = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 export const installed = () => navigator.standalone === true || ['standalone', 'fullscreen'].some(m => matchMedia(`(display-mode: ${m})`).matches), onApple = apple;
 const able = () => 'serviceWorker' in navigator && 'PushManager' in self && 'Notification' in self;
 let live = false;
 // on, off, blocked, install (iPhones only allow alerts from the Home Screen), or none
-export const state = () => (!onSite ? 'none' : apple && !installed() ? 'install' : !able() ? 'none' : Notification.permission === 'denied' ? 'blocked' : live && Notification.permission === 'granted' ? 'on' : 'off');
+export const state = () => (!onSite || app ? 'none' : apple && !installed() ? 'install' : !able() ? 'none' : Notification.permission === 'denied' ? 'blocked' : live && Notification.permission === 'granted' ? 'on' : 'off');
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 async function link() {
   await navigator.serviceWorker.register('./sw.js'); const reg = await navigator.serviceWorker.ready, { key } = await call('GET'); let s = await reg.pushManager.getSubscription(); const same = s?.options?.applicationServerKey && [...new Uint8Array(s.options.applicationServerKey)].join() === [...bytes(key)].join();

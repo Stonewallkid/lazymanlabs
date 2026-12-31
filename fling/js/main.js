@@ -1,4 +1,5 @@
 // Fling Around & Find Out: turns, camera, input and screens.
+import * as Native from './native.js'; // first: it puts saved progress back before anything reads it
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -1095,7 +1096,8 @@ addEventListener('visibilitychange', () => { last = performance.now(); if (docum
 // A small handle for automated checks.
 window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startTutorial, startRoam, Ro, get roam() { return F; }, get roamView() { return view; }, boost(on) { boost = on; }, startParty, P, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
 try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch {}
-openTitle(); shoot(5); requestAnimationFrame(loop);
+openTitle(); shoot(5); requestAnimationFrame(loop); requestAnimationFrame(() => requestAnimationFrame(Native.ready));
+Native.onBack(() => { const m = $('modal'); if (!m.hidden) { if (!m.dataset.stay) closeModal(); return true; } if (screen === 'title') return false; (F ? openRoamMenu : openMenu)(); return true; });
 // A friend's link opens straight on their challenge.
 const invite = SITE && S.readCode(new URLSearchParams(location.search).get('c') || '');
 const cameBy = new URLSearchParams(location.search); Count.begin({ before: save.thrown > 0 || (save.roamed || 0) > 0, phone: matchMedia('(pointer: coarse)').matches, via: (cameBy.get('c') ? 1 : 0) | (cameBy.get('party') ? 2 : 0) });
@@ -1114,4 +1116,4 @@ if (!invite && !seatCode && (go === 'today' || go === 'haul')) {
 B.connect && Alerts.again().then(tellMenu); const tapped = SITE && /^[A-Za-z]{5}$/.exec(new URLSearchParams(location.search).get('play') || '')?.[0].toUpperCase(); if (tapped) { history.replaceState(null, '', location.pathname); openMine(tapped); }
 navigator.serviceWorker?.addEventListener('message', e => { const c = String(e.data?.play || ''); if (/^[A-Z]{5}$/.test(c) && !(R?.online?.code === c && screen !== 'title')) { stopWaiting(); openMine(c); } });
 // A fresh Home Screen copy on an iPhone starts empty: offer to bring the player over.
-if (SITE && Alerts.onApple && Alerts.installed() && !save.thrown && !save.greeted) { save.greeted = 1; store(); modal(el('h2', { textContent: 'Played before?' }), el('p', { textContent: 'This copy starts fresh. If you copied your player code in Safari, bring your progress over now.' }), el('button', { id: 'gr-yes', className: 'big', textContent: 'Paste my code', onclick: openMove }), el('button', { id: 'gr-no', textContent: 'I’m new here', onclick: closeModal })); }
+if (SITE && (Native.app || (Alerts.onApple && Alerts.installed())) && !save.thrown && !save.greeted) { save.greeted = 1; store(); modal(el('h2', { textContent: 'Played before?' }), el('p', { textContent: Native.app ? 'If you’ve played on the website, bring your progress with you. There, open Menu, Move my progress, and copy your code.' : 'This copy starts fresh. If you copied your player code in Safari, bring your progress over now.' }), el('button', { id: 'gr-yes', className: 'big', textContent: 'Paste my code', onclick: openMove }), el('button', { id: 'gr-no', textContent: 'I’m new here', onclick: closeModal })); }
