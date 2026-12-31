@@ -143,7 +143,7 @@ function leavePlane(k, d) {
 const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks, badges: save.badges, stats: save.stats, roam: save.roam });
 function clearWrecks() { world.disown(); wrecks.forEach(scrap); wrecks = []; parkPlanes(); }
 const scrap = g => { g.removeFromParent(); g.traverse(o => o.geometry?.dispose()); };
-const LOGO = { nose: 'cardboard', wings: 'paper', tail: 'cardboard' }; // the glider on the icon and the front page, with nobody in it
+const LOGO = { nose: 'can', wings: 'bubble', tail: 'toast' }; // the glider on the icon and the front page, with nobody in it
 function newGlider(logo) { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(logo ? LOGO : R ? me().build : myBuild(), (R && me().pilot) || save.pilot); mendNormals(glider); glider.frog.visible = !logo; scene.add(glider); }
 
 function startRound(at, names, rival) {
@@ -443,20 +443,19 @@ function openTitle() {
 const upNext = () => (save.round?.level ? [save.round.level.w, save.round.level.n] : nextUp());
 // Also runs when saved progress arrives from the scores service.
 function drawTitle() {
-  const q = save.round, [w, n] = upNext(), D = daily(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0;
+  const q = save.round, [w, n] = upNext(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0;
   $('play').replaceChildren('Play', el('small', { textContent: `${S.WORLDS[w].name}, level ${n + 1}` })); $('resume').hidden = !q || !!q.level; $('resume').textContent = q?.party ? `Carry on ${P.GAMES[q.party.game].name}` : q?.haul ? 'Carry on your Long Haul' : q?.daily ? 'Carry on the challenge' : 'Carry on your round';
-  $('daily').replaceChildren(el('b', { textContent: 'Today’s challenge' }), el('span', { textContent: dailyText(D) }), el('small', { textContent: tc ? `Your best: ${tc.toLocaleString()}${chalUnit(D)}` : 'New today' })); $('daily').style.backgroundImage = `linear-gradient(#06243a33,#06243ab8),${swatch(D.world)}`;
-  { const n = Object.keys(save.roam.log).length; $('roam').replaceChildren(el('b', { textContent: 'Free Fly' }), el('span', { textContent: 'An endless world, full of secrets' }), el('small', { textContent: n ? `${n} of ${Ro.FINDS} found` : 'New' })); }
-  $('haul').replaceChildren(el('b', { textContent: 'Long Haul' }), el('span', { textContent: 'How far can you fly?' }), el('small', { textContent: rec.haul ? `Your best: ${rec.haul.toLocaleString()} m` : 'Distance map' })); track(); badgeCount();
+  const tile = (id, name, tag) => $(id).replaceChildren(el('b', { textContent: name }), ...(tag ? [el('small', { textContent: tag })] : [])), n1 = Object.keys(save.roam.log).length;
+  tile('roam', 'Free Fly', n1 ? `${n1}/${Ro.FINDS} found` : 'New'); tile('chal', 'Challenges', tc ? '' : 'New today'); tile('friends', 'Party games');
+}
+// Today's challenge and the Long Haul.
+function openChallenges() {
+  const D = daily(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0, card = (id, name, what, best, art, go) => { const e = el('button', { id, onclick: () => { closeModal(); go(); } }, el('b', { textContent: name }), el('span', { textContent: what }), el('small', { textContent: best })); if (art) e.style.backgroundImage = art; return e; };
+  modal(el('h2', { textContent: 'Challenges' }), el('div', { className: 'modes' }, card('daily', 'Today’s challenge', `${dailyText(D)} in ${S.WORLDS[D.world].name}. A new one every day.`, tc ? `Your best today: ${tc.toLocaleString()}${chalUnit(D)}` : 'New today', `linear-gradient(#06243a33,#06243ab8),${swatch(D.world)}`, startDaily), card('haul', 'Long Haul', 'How far can you fly? Chase the blue balloons.', rec.haul ? `Your best: ${rec.haul.toLocaleString()} m` : 'Not flown yet', 'linear-gradient(#06243a11 10%,#06243ab0 60%),repeating-linear-gradient(90deg,#ffffff00 0 26px,#ffffff55 26px 28px),linear-gradient(#ffb36b,#ef6a4c 58%,#1c7f97 59%,#0b4a68)', startHaul)), el('button', { id: 'ch-no', textContent: 'Back', onclick: closeModal }));
 }
 const modal = (...kids) => { delete $('modal').dataset.stay; $('modalcard').replaceChildren(...kids); $('modal').hidden = false; };
 const closeModal = () => ($('modal').hidden = true);
 $('modal').onclick = e => { if (e.target === $('modal') && !$('modal').dataset.stay) closeModal(); };
-// Points left until the next unlock, under the Locker button.
-function track() {
-  const c = career(), next = S.TRACK.find(t => !open(t.kind, t.id));
-$('locker').replaceChildren('Locker', el('small', { textContent: next ? `${(next.at - c).toLocaleString()} to go` : 'All open' }));
-}
 /* Little portraits, drawn once by the game's own renderer. */
 const faces = {};
 function face(kind) {
@@ -470,8 +469,9 @@ const PEAKS = () => Object.keys(save.peaks).length;
 const TRAIL_ART = { white: 'linear-gradient(90deg,#ffffff00,#fff)', smoke: 'linear-gradient(90deg,#ef3e2c00,#ef3e2c)', bubbles: 'radial-gradient(circle,#ffffff00 34%,#e4fbff 38% 50%,#ffffff00 54%) 0 0/20px 20px', sparks: 'radial-gradient(circle,#fff2b0 0 16%,#ffc02e 18% 26%,#ffc02e00 30%) 0 0/16px 16px', hearts: 'radial-gradient(circle at 36% 40%,#ff4f8f 0 17%,#ff4f8f00 18%) 0 0/24px 24px,radial-gradient(circle at 64% 40%,#ff4f8f 0 17%,#ff4f8f00 18%) 0 0/24px 24px,conic-gradient(from -45deg at 50% 80%,#ff4f8f 0 90deg,#ff4f8f00 0) 0 0/24px 24px', rainbow: 'linear-gradient(#ff5a5a,#ffb84a,#ffee5a,#5ad67a,#5aa8ff,#b07ae8)', fire: 'linear-gradient(90deg,#e63a1200,#e63a12 40%,#ff8a1c 70%,#ffdf6a)', stars: 'radial-gradient(circle,#fff 0 10%,#b8a4ff 12% 18%,#b8a4ff00 22%) 0 0/18px 18px' };
 const artOf = t => (t.kind === 'mat' ? SWATCH[t.id] : t.kind === 'world' ? swatch(t.id) : t.kind === 'trail' ? `${TRAIL_ART[t.id]}` : `center/cover url(${face(t.id)})`);
 let shelf = 'pilot';
+const lockerTabs = () => el('div', { className: 'tabs five' }, ...[['pilot', 'Pilots'], ['trail', 'Trails'], ['special', 'Special'], ['badges', 'Badges'], ['all', 'Unlocks']].map(([k, n]) => { const e = el('button', { id: 'shelf-' + k, textContent: n, onclick: () => { A.sfx.tick(); openLocker(k); } }); e.setAttribute('aria-selected', k === shelf); return e; }));
 function openLocker(which) {
-  shelf = which || shelf; const c = career(), tabs = el('div', { className: 'tabs' }, ...[['pilot', 'Pilots'], ['trail', 'Trails'], ['special', 'Special'], ['all', 'Unlocks']].map(([k, n]) => { const e = el('button', { id: 'shelf-' + k, textContent: n, onclick: () => { A.sfx.tick(); openLocker(k); } }); e.setAttribute('aria-selected', k === shelf); return e; }));
+  shelf = which || shelf; if (shelf === 'badges') return openBadges(); const c = career(), tabs = lockerTabs();
   const note = el('p', { id: 'l-note', className: 'small', textContent: shelf === 'all' ? `${(t => (t ? `${(t.at - c).toLocaleString()} points to ${S.trackName(t)}. ` : ''))(S.TRACK.find(t => !open(t.kind, t.id)))}Every point and star counts. You have ${c.toLocaleString()} so far. Far islands found: ${Object.keys(save.reached || {}).length} of ${S.WORLDS.length * 7}.` : shelf === 'special' ? `Land on a mountaintop, on the green patch under the star, on one of a world’s far islands. Mountaintops so far: ${PEAKS()} of ${S.WORLDS.length * 7}.` : shelf === 'pilot' ? 'Pilots don’t change how a glider flies. Pick your favourite.' : 'Trails are just for show.' }); let body;
   if (shelf === 'all') body = el('ol', { className: 'list tall' }, ...S.TRACK.map(t => { const got = open(t.kind, t.id), sw = el('i'); sw.style.background = artOf(t); return el('li', { className: got ? 'got' : '' }, sw, el('span', {}, S.trackName(t), el('small', { textContent: { mat: 'Material', world: 'World and 10 levels', pilot: 'Pilot', trail: 'Trail' }[t.kind] })), el('b', { textContent: got ? 'Yours' : t.at.toLocaleString() })); }));
   else if (shelf === 'special') body = el('ol', { className: 'list tall' }, ...S.LEGENDS.map(k => { const M = S.MATERIALS[k], got = open('mat', k), sw = el('i'); sw.style.background = legendArt(k); return el('li', { id: 'sp-' + k, className: got ? 'got' : '' }, sw, el('span', {}, got ? M.name : '???', el('small', { textContent: got ? M.trick : `A mountaintop in ${S.WORLDS[M.legend].name}` })), el('b', { textContent: got ? 'Yours' : '' })); }));
@@ -483,7 +483,6 @@ function openLocker(which) {
   }
   modal(el('h2', { textContent: 'Locker' }), tabs, note, body, el('button', { id: 't-ok', className: 'big', textContent: 'Done', onclick: closeModal })); if (shelf === 'all') body.querySelector('li:not(.got)')?.scrollIntoView({ block: 'center' });
 }
-const badgeCount = () => { const n = Object.values(save.levels).reduce((a, b) => a + b, 0); $('badges').replaceChildren('Badges', el('small', { textContent: `${Object.keys(save.badges).length}/${G.TOTAL}` })); $('levels').replaceChildren('Levels', el('small', { textContent: `${n}/240 ★` })); $('boards').replaceChildren('Boards', el('small', { textContent: 'Top scores' })); };
 const pretty = v => (v >= 100 || Number.isInteger(v) ? Math.floor(v) : v).toLocaleString(undefined, { maximumFractionDigits: 1 }), METAL = ['bronze', 'silver', 'gold', 'ruby', 'ice', 'jet', 'rainbow', 'rainbow'];
 function medal(icon, metal) { const m = el('i', { className: `medal ${metal || 'none'}` }); m.innerHTML = G.picture(icon); return m; } // fixed drawings only, never anything typed by a player
 function openBadges() {
@@ -494,14 +493,14 @@ function openBadges() {
   });
   const note = el('p', { id: 'bg-note', className: 'small', textContent: 'Tap one to see how it’s done.' });
   const feats = G.FEATS.map(f => el('button', { id: 'bf-' + f.id, className: have[f.id] ? 'got' : '', onclick: () => { A.sfx.tick(); note.textContent = `${f.name}: ${f.how}${have[f.id] ? ` Earned ${new Date(have[f.id]).toLocaleDateString()}.` : ''}`; } }, medal(f.icon, have[f.id] && 'gold'), f.name));
-  modal(el('h2', { textContent: 'Badges' }), el('p', { className: 'small', textContent: `${got} of ${G.TOTAL} earned.` }), el('div', { className: 'bscroll' }, el('ol', { className: 'ladders' }, ...ladders), el('h3', { textContent: 'One-off feats' }), el('div', { className: 'feats' }, ...feats)), note, el('button', { id: 'bg-ok', className: 'big', textContent: 'Done', onclick: closeModal }));
+  modal(el('h2', { textContent: 'Locker' }), lockerTabs(), el('p', { className: 'small', textContent: `${got} of ${G.TOTAL} earned.` }), el('div', { className: 'bscroll' }, el('ol', { className: 'ladders' }, ...ladders), el('h3', { textContent: 'One-off feats' }), el('div', { className: 'feats' }, ...feats)), note, el('button', { id: 'bg-ok', className: 'big', textContent: 'Done', onclick: closeModal }));
 }
 let atlas = 0;
 function openLevels(w = atlas) {
   atlas = w; const N = S.WORLDS.length, ok = open('world', w), got = Array.from({ length: 10 }, (_, n) => starsOf(w, n)), total = Object.values(save.levels).reduce((a, b) => a + b, 0);
   const go = d => () => { A.sfx.tick(); openLevels((w + d + N) % N); }, bar = el('div', { className: 'wbar' }, el('button', { id: 'lv-prev', ariaLabel: 'Previous world', textContent: '‹', onclick: go(-1) }), el('div', {}, el('b', { textContent: S.WORLDS[w].name }), el('span', { textContent: ok ? `${got.reduce((a, b) => a + b, 0)} of 30 stars` : `Opens at ${S.unlockAt('world', w).toLocaleString()} career points` })), el('button', { id: 'lv-next', ariaLabel: 'Next world', textContent: '›', onclick: go(1) })); bar.style.backgroundImage = `linear-gradient(#06243a22,#06243aaa),${swatch(w)}`;
   const rows = el('ol', { className: 'levels' }, ...LEVELS[w].map((L, n) => { const free = ok && (n === 0 || got[n - 1] > 0), c = S.makeCourse(L.seed, w); return el('li', {}, el('button', { id: 'lv-' + n, className: free ? '' : 'locked', disabled: !free, onclick: () => { closeModal(); startLevel(w, n); } }, el('em', { textContent: n + 1 }), el('span', { textContent: levelText(L, c) }), el('b', { textContent: STARS(got[n]) }))); }));
-  modal(el('h2', { textContent: 'Levels' }), el('p', { className: 'small', textContent: `One star opens the next level. Every new star is worth ${STAR_POINTS} career points. You have ${total} of ${N * 30}.` }), bar, rows, el('button', { id: 'lv-no', textContent: 'Close', onclick: () => { closeModal(); if (screen === 'done') openTitle(); } }));
+  modal(el('h2', { textContent: 'Levels' }), el('p', { className: 'small', textContent: `One star opens the next level. Every new star is worth ${STAR_POINTS} career points. You have ${total} of ${N * 30}.` }), bar, rows, el('button', { id: 'fresh', textContent: 'Practice on a random course', onclick: () => openWorlds(at => startRound(at, ['You'])) }), el('button', { id: 'lv-no', textContent: 'Close', onclick: () => { closeModal(); if (screen === 'done') openTitle(); } }));
 }
 function openFriends() {
   const mine = el('div', { className: 'mine' }); if (B.onSite) B.party().then(({ games }) => { if (games.length) mine.replaceChildren(...games.map(q => el('button', { id: 'my-' + q.code, className: q.turn ? 'up' : '', onclick: () => openMine(q.code) }, el('b', { textContent: P.GAMES[q.game].name }), el('span', { textContent: q.names.filter((_, i) => i !== q.you).join(', ') || 'Nobody’s joined yet' }), el('em', { textContent: q.lobby ? 'Not started' : q.turn ? 'Your turn' : 'Waiting' })))); }).catch(() => {});
@@ -861,7 +860,7 @@ function openLog() {
 
 
 const on = (id, fn) => ($(id).onclick = e => { A.wake(); A.sfx.tick(); fn(e); });
-on('play', play); on('roam', () => startRoam()); on('r-menu', openRoamMenu); { const b = $('boost'), off = () => (boost = false); b.addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); boost = true; try { b.setPointerCapture(e.pointerId); } catch {} }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, off); } on('daily', startDaily); on('haul', startHaul); on('fresh', () => openWorlds(at => startRound(at, ['You']))); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('badges', openBadges); on('looks', () => openLocker('pilot')); on('menu', openMenu);
+on('play', play); on('roam', () => startRoam()); on('r-menu', openRoamMenu); { const b = $('boost'), off = () => (boost = false); b.addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); boost = true; try { b.setPointerCapture(e.pointerId); } catch {} }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, off); } on('chal', openChallenges); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('looks', () => openLocker('pilot')); on('menu', openMenu);
 on('resume', resume);
 on('toaim', toSling); on('aimtilt', () => openTilt());
 // A new visit has to ask the phone again, and the ask must come from a real touch.
@@ -998,7 +997,7 @@ function settleRot(dt, k) { const e = 1 - Math.exp(-dt * k); glider.rotation.x =
 
 function shoot(dt) {
   let stiff = 6, wantFov = portrait() ? 64 : 50, wl = 0, wx = 0; const land = !portrait() && H < 600;
-  if (screen === 'title' || !R) { const a = titleA + (portrait() ? 0.45 : 0.5); wantEye.copy(glider.position).add(tmp.set(Math.sin(titleA) * 4.6 + Math.cos(titleA) * 5.6, 1.5, Math.cos(titleA) * 4.6 - Math.sin(titleA) * 5.6)); wantLook.copy(glider.position); stiff = 60; wl = portrait() ? 0.02 : land ? 0.2 : 0; wantFov = portrait() ? 58 : 46; }
+  if (screen === 'title' || !R) { const a = titleA + (portrait() ? 0.45 : 0.5); wantEye.copy(glider.position).add(tmp.set(Math.sin(titleA) * 4.6 + Math.cos(titleA) * 5.6, 1.5, Math.cos(titleA) * 4.6 - Math.sin(titleA) * 5.6)); wantLook.copy(glider.position); stiff = 60; wl = portrait() ? 0.11 : land ? 0.2 : 0; wantFov = portrait() ? 58 : 46; }
   else if (screen === 'shop') { const d = portrait() ? 6.6 + Math.max(0, sheet - 0.2) * 24 : 6; fwd(yaw); wantEye.set(rig.x - tmp.x * d, rig.y + 2.9, rig.z - tmp.z * d); wantLook.set(rig.x, rig.y + 1.55, rig.z); wl = land ? 0 : sheet; wx = land ? 0.24 : 0; }
   else if (screen === 'aim' || (screen === 'wait' && !sim)) { fwd(yaw); const d = 10 + pull * 4.4; wantEye.set(rig.x - tmp.x * d, rig.y + 4.1 + pull * 0.7, rig.z - tmp.z * d); wantLook.set(rig.x + tmp.x * 40, rig.y - 2.5, rig.z + tmp.z * 40); stiff = 11; wantFov += pull * 5; wl = portrait() ? 0.17 : 0.04; }
   else if (screen === 'done') { orbit += dt * 0.1; wantEye.set(Math.sin(orbit) * 90, 62, -150 + Math.cos(orbit) * 150); wantLook.set(0, 8, -165); stiff = 1.6; wl = portrait() ? 0.26 : 0; }
