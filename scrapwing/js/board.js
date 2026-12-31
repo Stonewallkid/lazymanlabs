@@ -85,6 +85,9 @@ const planesPath = () => `data/users/${id}/planes`;
 export async function readPlanes() { if (API) return state === 'on' ? kept : null; if (!db || state !== 'on') return null; try { const s = await within(db.doc(planesPath()).get(), 12000); return s.exists ? s.data() : s.metadata?.fromCache ? null : {}; } catch { return null; } }
 export function writeProgress(p) { if (!db || state !== 'on') return; if (API) return void put({ progress: JSON.parse(JSON.stringify(p)) }); const body = JSON.parse(JSON.stringify(p)); chain = chain.then(() => db.doc(planesPath()).set(body)).catch(() => {}); }
 
+// Party games on several phones: create, join, start, throw, leave. Only on the website and apps.
+export const party = (path = '', body) => { if (!key) phoneKey(); return ask('/party' + path, body ? 'POST' : 'GET', body); };
+
 // Clearing your name takes your row off the boards.
 export function remove() { if (!db || state !== 'on') return; sent = ''; if (API) return (chain = chain.then(() => ask('/me', 'DELETE')).catch(() => {})); chain = chain.then(() => db.doc('scores/' + id).delete()).catch(() => {}); return chain; }
 

@@ -14,6 +14,7 @@ import { LEVELS, STAR_POINTS, levelAt, loaner, loanerName, levelStars, levelText
 import { makePilot, TRAIL_LOOK } from './pilots.js';
 import { LEGEND_ART } from './legends.js';
 import * as G from './badges.js';
+import * as P from './party.js';
 
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, k) => a + (b - a) * k;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -95,7 +96,7 @@ const DEFAULT = { nose: 'cardboard', wings: 'balsa', tail: 'balsa' };
 const career = () => save.rec.career;
 let screen = 'load', course = null, R = null, turn = 0, glider = null, wrecks = [], sim = null, time = 20, slowmo = 0, slot = 'wings', spin = 0.6, spinV = 0;
 let sheet = 0.2, yaw = 0, pull = 0, recoil = 0, input = { x: 0, y: 0 }, keys = {}, camYaw = 0, orbit = 0, shake = 0, fov = 60, lift = 0, liftX = 0, restAt = 0, lastResult = null, lookX = 0, lookY = 0, dragX = 0, dragY = 0, beaten = false, mapRange = 345;
-const me = () => R.players[turn], round = () => me().card.used;
+const me = () => R.players[turn], round = () => (R.party ? R.party.n % 8 : me().card.used);
 // Flights from before badges existed weren't counted, but these ones certainly happened.
 if (newToBadges) save.stats.dist = Math.max(save.rec.far, Object.values(save.planes || {}).reduce((a, p) => a + (p?.d > 0 ? p.d : 0), 0));
 const proof = () => ({ stats: save.stats, rec: save.rec, levels: save.levels, peaks: save.peaks, reached: save.reached || {} });
@@ -149,8 +150,8 @@ function startRound(at, names, rival) {
 }
 // The task is whatever a solo run is about: a level, today's challenge or the Long Haul. Free rounds have none.
 const HAUL_TASK = { kind: 'far', throws: S.HAUL.throws };
-const task = () => level() || R?.daily || (R?.haul ? HAUL_TASK : null), runs = () => !!(R?.haul || (R?.daily && R.daily.kind !== 'score')), lent = () => !!task()?.build;
-const taskText = () => { const L = level(); return L ? [levelText(L, course), starText(L)] : R?.daily ? [`Today: ${dailyText(R.daily).toLowerCase()}`, dailyGoal(R.daily)] : R?.haul ? ['Long Haul', `Chase the blue balloons. Each one is a fresh thread. ${S.HAUL.throws} flights, longest counts.`] : null; };
+const task = () => level() || R?.daily || (R?.haul ? HAUL_TASK : null), runs = () => !!(R?.haul || (R?.daily && R.daily.kind !== 'score')), lent = () => !!task()?.build || !!(R?.party && P.kitOf(R.party));
+const taskText = () => { if (R?.party) return partyText(); const L = level(); return L ? [levelText(L, course), starText(L)] : R?.daily ? [`Today: ${dailyText(R.daily).toLowerCase()}`, dailyGoal(R.daily)] : R?.haul ? ['Long Haul', `Chase the blue balloons. Each one is a fresh thread. ${S.HAUL.throws} flights, longest counts.`] : null; };
 // Straight to the slingshot, unless it's your first go or the glider is the whole question.
 const begin = () => (save.thrown && (R.level || lent()) ? openAim(true) : openShop());
 function startDaily() {
@@ -167,6 +168,7 @@ function nextUp() {
 }
 function play() { if (save.round?.level) resume(); else startLevel(...nextUp()); }
 function resume() {
+  if (save.round.party) return resumeParty();
   const q = save.round, w = q.world ?? 0, classic = q.classic ?? q.world === undefined, L = q.level && levelAt(q.level.w, q.level.n), kit = L ? loaner(L) : q.daily?.build; setCourse({ seed: q.seed, world: w, classic, haul: q.haul }); clearWrecks();
   R = { seed: q.seed, world: w, classic, rival: q.rival, ...(L ? { level: q.level } : {}), ...(q.daily ? { daily: q.daily } : {}), ...(q.haul ? { haul: true } : {}), ...(q.daily || q.haul ? { tally: q.tally || 0, flights: q.flights || [] } : {}), ...(q.hits ? { hits: q.hits } : {}), players: q.players.map(p => ({ ...p, build: kit ? { ...kit } : okBuild(p.build) ? p.build : { ...DEFAULT } })) };
   turn = q.turn; if (S.cardDone(me().card)) turn = Math.max(0, nextTurn()); if (q.haul) world.bestAt(save.rec.haul); const T = task(); yaw = q.haul || T?.kind === 'far' ? 0 : T?.kind === 'reach' ? course.far[T.far].a : course.islands[T?.isl ?? 0].a; begin();
@@ -177,13 +179,13 @@ function startLevel(w, n) {
   yaw = L.kind === 'target' ? course.islands[L.isl].a : L.kind === 'reach' ? course.far[L.far].a : course.islands[0].a; keep(); begin();
 }
 const starsOf = (w, n) => save.levels[`${w}-${n}`] || 0, STARS = n => '★'.repeat(n) + '☆'.repeat(3 - n);
-const keep = () => { save.round = R && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
+const keep = () => { save.round = R && !R.party?.over && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
 
 function hud() {
   const p = me(), many = R.players.length > 1;
-  const L = level(), lv = R.level; $('total').textContent = runs() ? R.tally.toLocaleString() + (task().kind === 'far' ? ' m' : '') : !L || L.kind === 'score' ? S.cardScore(p.card) : lv.best + ({ far: ' m', reach: ' m' }[L.kind] || '');
-  $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : R.haul ? 'Long Haul' : R.daily ? 'Today’s challenge' : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
-  $('pips').replaceChildren(...Array.from({ length: p.card.max || S.THROWS }, (_, i) => el('i', { className: i < p.card.used ? 'used' : '' })));
+  const L = level(), lv = R.level; $('total').textContent = R.party ? standing(turn).replace('–', '') : runs() ? R.tally.toLocaleString() + (task().kind === 'far' ? ' m' : '') : !L || L.kind === 'score' ? S.cardScore(p.card) : lv.best + ({ far: ' m', reach: ' m' }[L.kind] || '');
+  $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : R.party ? p.name : R.haul ? 'Long Haul' : R.daily ? 'Today’s challenge' : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
+  $('pips').replaceChildren(...Array.from({ length: R.party ? 0 : p.card.max || S.THROWS }, (_, i) => el('i', { className: i < p.card.used ? 'used' : '' })));
   const w = course.winds[Math.min(round(), S.THROWS - 1)]; $('windtxt').textContent = `Wind ${Math.round(w.speed * 3)} km/h`; world.setWind(w); labelText();
 }
 
@@ -216,7 +218,7 @@ function drawShop() {
   sheet = clamp($('shop').offsetHeight / H / 2, 0.16, 0.34);
   const mine = S.LEGENDS.filter(k => open('mat', k)); $('legends').hidden = !mine.length || kit;
   $('legends').replaceChildren(...mine.map(k => { const sw = el('i'), e = el('button', { id: 'leg-' + k, onclick: () => { if (b.wings === k) return; if (!S.isLegend(b)) save.plain = { ...b }; b.nose = b.wings = b.tail = k; save.build = { ...b }; A.sfx.pick(5); newGlider(); glider.pop(); drawShop(); keep(); } }, sw, S.MATERIALS[k].short); sw.style.background = legendArt(k); e.setAttribute('aria-pressed', b.wings === k); return e; }));
-  const M = S.MATERIALS[b[slot]][slot]; $('note').textContent = kit ? `${R.daily ? 'Everyone flies this one today' : 'This level lends you a glider'}: ${loanerName({ build: S.SLOTS.map(q => b[q]) })}.` : S.isLegend(b) ? S.MATERIALS[b.wings].trick : slot === 'nose' ? `${M.land}.` : M.note;
+  const M = S.MATERIALS[b[slot]][slot]; $('note').textContent = kit ? `${R.party ? 'Everyone flies this one' : R.daily ? 'Everyone flies this one today' : 'This level lends you a glider'}: ${loanerName({ build: S.SLOTS.map(q => b[q]) })}.` : S.isLegend(b) ? S.MATERIALS[b.wings].trick : slot === 'nose' ? `${M.land}.` : M.note;
   const st = S.stats(b), bars = $('bars');
   if (!bars.children.length) bars.append(...Object.keys(st).map(k => el('div', { id: 'bar-' + k }, k, el('s', {}, el('i')))));
   for (const k in st) $('bar-' + k).querySelector('i').style.width = st[k] * 100 + '%';
@@ -225,14 +227,14 @@ function drawShop() {
 /* ---------- slingshot ---------- */
 
 function openAim(newOne) {
-  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('rebuild').hidden = lent();
-  const says = taskText(); $('task').hidden = !says; if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`);
+  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('rebuild').hidden = lent(); $('looks').hidden = !!R.party; if (R.party) partyMarks();
+  const says = taskText(); $('task').hidden = !says; if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`, ...(R.party ? [chips()] : []));
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
   hint(save.thrown < 2 ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
 }
 function fire() {
   sim = S.launch(me().build, course, round(), yaw, pull, time); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
-  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); world.mark(-1, null); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
+  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
   show('fly'); $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible';
   glider.frog.mood('calm'); hint(save.tilt && Look.working() ? ((save.leaned ||= 0) < 3 ? (save.leaned++, 'Lean your phone to steer.') : '') : save.thrown <= 2 ? 'Drag anywhere to steer while the thread lasts.' : ''); acc = 0;
 }
@@ -277,17 +279,17 @@ function settle(r) {
   if (hitI) { const [u, w] = S.toLocal(hitI, sim.x, sim.z), [mu, mw] = hitI.T.move ? hitI.T.move(sim.t) : [0, 0]; world.mark(r.grade === 'land' ? -1 : r.island, r.grade === 'land' ? null : r.dist, u - mu, w - mw); }
   const counts = !T || T.kind === 'score' || (aims && r.island === T.isl), wrong = aims && hitI && !counts; if (!counts) r = { ...r, points: 0 };
   restAt = performance.now(); lastResult = r; const p = me(), c = p.card, old = r.island >= 0 ? c.best[r.island] : 0, was = S.cardScore(c); c.used++;
-  if (r.points > old) c.best[r.island] = r.points;
+  if (r.points > old && !R.party) c.best[r.island] = r.points;
   glider.frog.mood(r.grade === 'miss' || wrong ? 'sad' : 'joy'); setTimeout(() => A.sfx[wrong ? 'land' : r.peak ? 'peak' : SOUND[r.grade] || r.grade](), 250);
   if ((r.grade === 'bull' && !wrong) || r.grade === 'far') { slowmo = 0; for (let i = 0; i < 3; i++) setTimeout(() => sim && burst(45, () => ({ vx: rnd(13), vz: rnd(13), vy: 6 + Math.random() * 9, g: 9, drag: 1.4, size: -0.42, max: 2.6, c: CONF[Math.floor(Math.random() * 5)], floor: sim.y })), i * 260); }
   wrecks.push(glider); if (wrecks.length > 12) scrap(wrecks.shift()); world.holder(r.island)?.attach(glider);
-  const I = course.islands[r.island], gain = run ? r.points : S.cardScore(c) - was, flown = Math.round(Math.hypot(sim.x - rig.x, sim.z - rig.z));
+  const I = course.islands[r.island], gain = run || R.party ? r.points : S.cardScore(c) - was, flown = Math.round(Math.hypot(sim.x - rig.x, sim.z - rig.z));
   const far = r.grade === 'far' ? course.far[r.far] : null, lvNews = L ? levelUp(L, lv, r, flown) : [], stays = far && R.players.length === 1 && leavePlane(r.far, flown), lines = r.peak ? ['Top of the world!', 'King of the hill!'] : HEAD[r.grade] || S.WORLDS[course.world].miss, had = R.tally, news = [...lvNews, ...tallyUp(r, flown), ...record(r, gain, flown)];
   const head = run && T.kind === 'far' && r.grade !== 'far' ? (flown > had && had ? 'Further!' : flown > 1000 ? 'What a flight!' : flown > 500 ? 'Nice glide!' : r.grade === 'miss' ? lines[c.used % lines.length] : 'Touchdown!') : wrong ? 'Wrong island!' : lines[c.used % lines.length], text = far ? `${r.peak ? `You stuck the landing on top of ${far.name}` : `You reached ${far.name}`}, ${flown} m out.${stays ? ' Your plane stays there for good.' : R.players.length === 1 ? ` Your ${save.planes[planeKey(r.far)].d} m plane keeps its spot.` : ''}` : run && T.kind === 'far' ? `You flew ${flown.toLocaleString()} m.${had > flown ? ` Your best this time is ${had.toLocaleString()} m.` : ''}` : r.grade === 'miss' ? `${S.WORLDS[course.world].swim} ${flown} m out. No points.` : wrong ? `That’s ${I.name}. ${L ? 'This level wants' : 'Today’s target is'} ${course.islands[T.isl].name}.` : L && !counts ? `${I.name}, ${flown} m out.` : `${I.name}: ${r.points} points${r.grade === 'land' ? '' : `, ${r.dist.toFixed(1)} m from the middle`}${run ? '' : r.points <= old ? `. You already had ${old} there` : old ? `, up from ${old}` : ''}.`;
   $('rhead').textContent = gain > 0 ? `+${gain} ${head}` : head; $('rtext').textContent = text; const chip = $('rchip'); chip.hidden = !ringed || !counts; if (ringed) { chip.textContent = ringed[0]; chip.style.background = ringed[1]; chip.style.color = ringed[2]; } $('rnews').replaceChildren(...news.map(n => el('span', { textContent: n }))); if (news.length) setTimeout(() => A.sfx.perfect(), 900); keep(); hud();
   if (S.cardDone(c) && R.players.length === 1) $('rnext').textContent = L ? 'See your stars' : run ? 'See how you did' : 'See your score';
   else { const n = nextTurn(); $('rnext').textContent = n < 0 ? 'See the scores' : n === turn ? 'Throw again' : `Pass to ${R.players[n].name}`; }
-  $('rbuild').hidden = nextTurn() < 0 || lent(); setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
+  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
 }
 // Move a level's goal along, and pay out any star not won before.
 let owed = 0;
@@ -331,6 +333,7 @@ function record(r, gain, flown) {
 const share = () => B.push(save.rec);
 function nextTurn() { const n = R.players.length; for (let i = 1; i <= n; i++) { const k = (turn + i) % n; if (!S.cardDone(R.players[k].card)) return k; } return -1; }
 function advance(rebuild) {
+  if (R.party) return partyGo();
   const n = nextTurn(); if (n < 0) return finish(); const changed = n !== turn; turn = n; keep();
   if (rebuild || (changed && me().card.used === 0)) openShop(); else openAim(true);
 }
@@ -378,25 +381,25 @@ function challenge() {
   if (runs()) { const v = R.tally.toLocaleString(), t = R.haul ? `I flew ${v} m on Scrapwing’s Long Haul. Can you get further?` : R.daily.kind === 'far' ? `I flew ${v} m in today’s Scrapwing challenge. Can you beat it?` : `I scored ${v} in today’s Scrapwing challenge. Can you beat it?`; return SITE ? `${t} ${SITE}?go=${R.haul ? 'haul' : 'today'}` : t; }
   const p = R.players.reduce((a, b) => (S.cardScore(b.card) > S.cardScore(a.card) ? b : a)); 
   const said = `I scored ${S.cardScore(p.card)} out of ${S.PERFECT} on Scrapwing. Beat me on the same course`, code = S.codeFor(R, p.card);
-  return SITE ? `${said}: ${SITE}?c=${code}` : `${said}. Open the game, tap “Play with friends”, then “Enter a challenge code”, and paste: ${code}`;
+  return SITE ? `${said}: ${SITE}?c=${code}` : `${said}. Open the game, tap “Party games”, then “Enter a code from a friend”, and paste: ${code}`;
 }
 
 /* ---------- title and dialogs ---------- */
 
 function openTitle() {
-  R = null; turn = 0; sim = null; const [w, n] = upNext(); setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(); show('title'); world.streaks(0.5); drawTitle();
+  stopWaiting(); R = null; turn = 0; sim = null; const [w, n] = upNext(); setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(); show('title'); world.streaks(0.5); drawTitle();
 }
 const upNext = () => (save.round?.level ? [save.round.level.w, save.round.level.n] : nextUp());
 // Also runs when saved progress arrives from the scores service.
 function drawTitle() {
   const q = save.round, [w, n] = upNext(), D = daily(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0;
-  $('play').replaceChildren('Play', el('small', { textContent: `${S.WORLDS[w].name}, level ${n + 1}` })); $('resume').hidden = !q || !!q.level; $('resume').textContent = q?.haul ? 'Carry on your Long Haul' : q?.daily ? 'Carry on the challenge' : 'Carry on your round';
+  $('play').replaceChildren('Play', el('small', { textContent: `${S.WORLDS[w].name}, level ${n + 1}` })); $('resume').hidden = !q || !!q.level; $('resume').textContent = q?.party ? `Carry on ${P.GAMES[q.party.game].name}` : q?.haul ? 'Carry on your Long Haul' : q?.daily ? 'Carry on the challenge' : 'Carry on your round';
   $('daily').replaceChildren(el('b', { textContent: 'Today’s challenge' }), el('span', { textContent: dailyText(D) }), el('small', { textContent: tc ? `Your best: ${tc.toLocaleString()}${chalUnit(D)}` : 'New today' })); $('daily').style.backgroundImage = `linear-gradient(#06243a33,#06243ab8),${swatch(D.world)}`;
   $('haul').replaceChildren(el('b', { textContent: 'Long Haul' }), el('span', { textContent: 'How far can you fly?' }), el('small', { textContent: rec.haul ? `Your best: ${rec.haul.toLocaleString()} m` : 'Distance map' })); track(); badgeCount();
 }
-const modal = (...kids) => { $('modalcard').replaceChildren(...kids); $('modal').hidden = false; };
+const modal = (...kids) => { delete $('modal').dataset.stay; $('modalcard').replaceChildren(...kids); $('modal').hidden = false; };
 const closeModal = () => ($('modal').hidden = true);
-$('modal').onclick = e => { if (e.target === $('modal')) closeModal(); };
+$('modal').onclick = e => { if (e.target === $('modal') && !$('modal').dataset.stay) closeModal(); };
 // Points left until the next unlock, under the Locker button.
 function track() {
   const c = career(), next = S.TRACK.find(t => !open(t.kind, t.id));
@@ -449,7 +452,9 @@ function openLevels(w = atlas) {
   modal(el('h2', { textContent: 'Levels' }), el('p', { className: 'small', textContent: `One star opens the next level. Every new star is worth ${STAR_POINTS} career points. You have ${total} of ${N * 30}.` }), bar, rows, el('button', { id: 'lv-no', textContent: 'Close', onclick: () => { closeModal(); if (screen === 'done') openTitle(); } }));
 }
 function openFriends() {
-  modal(el('h2', { textContent: 'With friends' }), el('button', { id: 'party', className: 'big', textContent: 'Pass the phone', onclick: openParty }), el('p', { className: 'small', textContent: 'Two to four players, one throw each in turn.' }), el('button', { id: 'code', className: 'big', textContent: 'Enter a challenge code', onclick: openCode }), el('p', { className: 'small', textContent: 'Play the exact course a friend sent you. To send one, finish a round and copy the challenge.' }), el('button', { id: 'f-no', textContent: 'Not now', onclick: closeModal }));
+  const card = (id, name, blurb, go) => el('button', { id, onclick: go }, el('b', { textContent: name }), el('span', { textContent: blurb }));
+  modal(el('h2', { textContent: 'Party games' }), el('div', { className: 'games' }, ...Object.entries(P.GAMES).map(([k, G1]) => card('pg-' + k, G1.name, G1.blurb, () => openGame(k))), card('party', 'Classic round', 'Eight gliders each, most points wins.', () => openParty())),
+    el('button', { id: 'code', textContent: 'Enter a code from a friend', onclick: () => openCode() }), el('button', { id: 'f-no', textContent: 'Not now', onclick: closeModal }));
 }
 function openWorlds(go) {
   const c = career(); modal(el('h2', { textContent: 'Pick a world' }), el('p', { textContent: 'You’ll get a new mix of islands, wind and sky every time.' }), el('div', { className: 'worlds' }, ...S.WORLDS.map((w, i) => {
@@ -541,7 +546,7 @@ function openMove() {
   modal(el('h2', { textContent: 'Move my progress' }), el('p', { textContent: B.onSite ? 'This private code is your player. Use it on another phone to carry on there. Don’t share it.' : 'Copy your progress, then paste it into the game on another phone or on the website.' }), copy, out, el('p', { className: 'small', textContent: 'Got a code from somewhere else? Nothing you already have here is lost.' }), box, note, el('button', { id: 'mv-in', textContent: 'Bring it in', onclick: load }), el('button', { id: 'mv-no', textContent: 'Close', onclick: closeModal }));
 }
 
-const HELP = ['Play goes through the levels. Today’s challenge changes every day, and Long Haul is one map made for distance.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
+const HELP = ['Play goes through the levels. Today’s challenge changes every day, and Long Haul is one map made for distance.', 'Party games has HORSE and more, on one phone or several.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
 const tiltText = () => (save.tilt ? 'Tilt: on' : 'Tilt: off');
 const tiltLabels = () => { for (const id of ['m-tilt', 'aimtilt']) if ($(id)) $(id).textContent = tiltText(); };
 // Runs straight from the tap, with nothing in between, or iPhones say no.
@@ -563,31 +568,126 @@ function openTilt(msg) { // shows the phone's own movement, so you can see wheth
 function openMenu() {
   modal(el('h2', { textContent: 'How it works' }), el('ul', {}, ...HELP.map(t => el('li', { textContent: t }))),
     el('button', { id: 'm-go', className: 'big', textContent: 'Back to it', onclick: closeModal }),
-    el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() }),
+    ...(R?.online && !R.party.over ? [el('button', { id: 'm-leave', textContent: 'Leave this game for good', onclick: () => { B.party(`/${R.online.code}/leave`, {}).catch(() => {}); save.round = null; store(); R.party.over = true; closeModal(); openTitle(); } })] : []), el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() }),
     el('div', { className: 'row' }, el('button', { id: 'm-mute', textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })));
 }
-function openParty() {
+function openParty(game) {
   let n = clamp(save.names.length || 2, 2, 4); const box = el('div', { style: 'display:grid;gap:8px;width:100%' });
   const draw = () => box.replaceChildren(...Array.from({ length: n }, (_, i) => el('input', { id: 'name-' + i, maxLength: 12, placeholder: `Player ${i + 1}`, value: save.names[i] || '', autocomplete: 'off', oninput: e => (save.names[i] = e.target.value) })));
   const more = el('button', { id: 'p-more', textContent: 'Add player', onclick: () => { n = Math.min(4, n + 1); draw(); } }), less = el('button', { id: 'p-less', textContent: 'Remove', onclick: () => { n = Math.max(2, n - 1); draw(); } });
-  draw(); modal(el('h2', { textContent: 'Who’s flying?' }), el('p', { textContent: 'Take turns, one throw each, on a brand new course.' }), box, el('div', { className: 'row' }, less, more), el('button', { id: 'p-go', className: 'big', textContent: 'Pick a world', onclick: () => { save.names = Array.from({ length: n }, (_, i) => (save.names[i] || '').trim()); store(); closeModal(); openWorlds(at => startRound(at, save.names.map((x, i) => x || `Player ${i + 1}`))); } }));
+  draw(); modal(el('h2', { textContent: 'Who’s flying?' }), el('p', { textContent: game ? `${P.GAMES[game].name}: pass the phone when it’s someone else’s go.` : 'Take turns, one throw each, on a brand new course.' }), box, el('div', { className: 'row' }, less, more), el('button', { id: 'p-go', className: 'big', textContent: 'Pick a world', onclick: () => { save.names = Array.from({ length: n }, (_, i) => (save.names[i] || '').trim()); store(); closeModal(); const names = save.names.map((x, i) => x || `Player ${i + 1}`); openWorlds(at => game ? startParty(P.newGame({ game, word, names, ...at })) : startRound(at, names)); } }));
 }
 function openCode() {
-  const inp = el('input', { id: 'codein', placeholder: 'WING-…', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false }), err = el('p', { className: 'err' }); inp.oninput = () => (err.textContent = '');
-  const go = () => { const c = S.readCode(inp.value); if (!c) { err.textContent = 'That code doesn’t look right. Paste the whole message your friend sent.'; return; } closeModal(); startRound(c, ['You'], c); };
+  const inp = el('input', { id: 'codein', placeholder: 'ABCDE or WING-…', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false }), err = el('p', { className: 'err' }); inp.oninput = () => (err.textContent = '');
+  const go = () => { const pc = /^\s*([A-Za-z]{5})\s*$/.exec(inp.value) || /[?&]party=([A-Za-z]{5})/.exec(inp.value); if (pc && B.onSite) return joinParty(pc[1].toUpperCase()); const c = S.readCode(inp.value); if (!c) { err.textContent = 'That code doesn’t look right. Paste the whole message your friend sent.'; return; } closeModal(); startRound(c, ['You'], c); };
   inp.onkeydown = e => { if (e.key === 'Enter') go(); };
-  modal(el('h2', { textContent: 'Beat a friend' }), el('p', { textContent: 'Paste the challenge they sent. You’ll get the same islands and the same wind.' }), inp, err, el('button', { id: 'c-go', className: 'big', textContent: 'Take the challenge', onclick: go }), el('button', { id: 'c-no', textContent: 'Not now', onclick: closeModal }));
+  modal(el('h2', { textContent: 'Enter a code' }), el('p', { textContent: 'Five letters joins a party game. A longer code is a challenge: same islands, same wind.' }), inp, err, el('button', { id: 'c-go', className: 'big', textContent: 'Let’s go', onclick: go }), el('button', { id: 'c-no', textContent: 'Not now', onclick: closeModal }));
+}
+
+/* ---------- party games ---------- */
+
+const COLOURS = ['#ef3e2c', '#1c86e0', '#ffb400', '#2fae62', '#9a5be0', '#ff6fac'];
+let word = 'HORSE', waiting = 0, sending = null, lastE = 0; // lastE: the newest event this phone has told its player about
+const placeName = (i, f) => course.islands[i]?.name || course.far[f]?.name || 'the island';
+const standing = p => { const g = R.party, q = g.players[p]; return g.game === 'horse' ? g.word.slice(0, q.letters) || '–' : g.game === 'closest' ? `${q.score}` : g.game === 'grab' ? `${g.owners.filter(o => o?.p === p).length}` : '♥'.repeat(q.lives) || '–'; };
+const chips = () => el('div', { className: 'chips' }, ...R.party.players.map((q, i) => { const g = R.party, c = el('span', { className: `${q.out ? 'out ' : ''}${(R.online ? P.may(g).includes(i) : P.may(g)[0] === i) ? 'now' : ''}` }, el('i'), q.name, el('b', { textContent: q.out ? 'out' : standing(i) })); c.firstChild.style.background = COLOURS[i]; return c; }));
+const told = (from = lastE) => R.party.events.filter(e => e.id > from).map(e => P.tell(R.party, e, placeName));
+function partyText() {
+  const g = R.party, s = g.shot, who = me().name;
+  if (g.game === 'horse') return s ? [`Match it, ${who}`, s.f >= 0 ? `Land ${s.peak ? 'on the mountaintop of' : 'anywhere on'} ${placeName(-1, s.f)}.` : s.ring >= 25 ? `${s.ring === 100 ? 'Hit the red centre' : `${P.RINGS[s.ring][0].toUpperCase()}${P.RINGS[s.ring].slice(1)} or better`} on ${placeName(s.i)}.` : `Land in the gold circle on ${placeName(s.i)}, within 15 ft of the shot.`] : [`Set a shot, ${who}`, `Land anywhere dry and the others have to match it.${g.used.length ? ` Already used: ${g.used.map(k => placeName(k[0] === 'i' ? +k[1] : -1, k[0] === 'f' ? +k[1] : -1)).join(', ')}.` : ''}`];
+  if (g.game === 'closest') return [`${who}: closest to ${placeName(P.targetOf(g))}`, g.lead ? `Beat ${g.players[g.lead.p].name}’s ${Math.round(g.lead.to * P.FEET).toLocaleString()} ft.` : `Round ${g.n + 1}. First to ${P.TO_WIN} wins.`];
+  if (g.game === 'grab') return [`Grab an island, ${who}`, `Throw ${g.n + 1} of ${P.GRAB_ROUNDS}. Take a free one, or beat the ring to steal one.`];
+  const f = Object.values(g.thrown); return [`Fly far, ${who}`, f.length ? `Shortest so far: ${Math.round(Math.min(...f)).toLocaleString()} m. Shortest loses a life.` : 'The shortest flight loses a life.'];
+}
+function partyMarks() { // what to aim at: the gold circle, the path the shot flew, or the ring it hit
+  const g = R.party, s = g.shot; world.spot(null); world.trace(null);
+  if (s) { world.trace(s.path); if (s.i >= 0 && s.ring >= 25) world.mark(s.i, s.d, s.u, s.w); else if (s.i >= 0) world.spot({ ...s, r: P.NEAR }); }
+  else if (g.lead) world.spot({ i: -1, x: g.lead.x, z: g.lead.z, r: 1.2 });
+}
+const partyBeam = i => { const g = R.party; return g.game === 'horse' ? (g.shot ? g.shot.i === i : !g.used.includes('i' + i)) : g.game === 'closest' ? P.targetOf(g) === i : g.game === 'grab' ? g.owners[i]?.p !== turn : false; };
+function seat(g, online) { // puts this game's players around the table, keeping each one's own glider and pilot
+  const old = R?.party ? R.players : [], crew = [save.pilot, ...Object.keys(S.PILOTS).filter(k => k !== save.pilot && open('pilot', k))];
+  R = { seed: g.seed, world: g.world, classic: false, rival: null, party: g, online, players: g.players.map((q, i) => { const own = old[i]?.own || { ...myBuild() }; return { name: q.name, card: old[i]?.card || S.newCard(1e9), own, build: own, pilot: online ? (i === online.you ? save.pilot : 'frog') : crew[i % crew.length] }; }) };
+}
+function startParty(g, online = null) { stopWaiting(); R = null; setCourse(g); clearWrecks(); seat(g, online); lastE = online ? g.e : 0; sending = null; turn = online ? online.you : P.may(g)[0]; partyGo(); }
+// The next screen: your throw, waiting for someone else, or the end.
+function partyGo() {
+  const g = R.party; if (g.over) return partyDone(); const can = P.may(g); if (R.online && !can.includes(R.online.you)) return openWait(); stopWaiting(); turn = R.online ? R.online.you : can[0]; lastE = g.e;
+  const p = me(), kit = P.kitOf(g), s = g.shot, T = g.game === 'closest' ? P.targetOf(g) : s?.i ?? -1; p.build = kit ? { nose: kit[0], wings: kit[1], tail: kit[2] } : p.own; yaw = T >= 0 ? course.islands[T].a : s?.f >= 0 ? course.far[s.f].a : g.game === 'knockout' ? 0 : course.islands[0].a; keep();
+  if (!kit && !p.built) { p.built = true; openShop(); } else openAim(true);
+}
+function partySettle(r, flown, news) {
+  const g = R.party, I = course.islands[r.island], T = course.islands[P.targetOf(g)], [mu, mw] = I?.T.move ? I.T.move(sim.t) : [0, 0], [u, w] = I ? S.toLocal(I, sim.x, sim.z) : [0, 0], [tx, tz] = T ? S.targetCentre(T, sim.t) : [0, 0], step = Math.max(1, Math.ceil(path.length / 150));
+  const t = P.cleanThrow({ i: r.island, f: r.far ?? -1, ring: r.points, d: r.dist, u: u - mu, w: w - mw, x: sim.x, z: sim.z, to: T ? Math.hypot(sim.x - tx, sim.z - tz) : 0, flown, peak: !!r.peak, build: S.SLOTS.map(k => me().build[k]), path: path.filter((_, i) => i % step === 0).map(q => [q.x, q.y, q.z]) }), stamp = P.stamp(g), from = g.e;
+  const next = structuredClone(g); P.throwOne(next, turn, t); R.party = next; const won = next.events.filter(e => e.id > from).map(e => e.k); // shown at once; the service has the last word when playing online
+  $('rhead').textContent = won.includes('win') ? 'That’s the game!' : won.includes('letter') ? `${next.word.slice(0, next.players[turn].letters)}!` : won.includes('match') ? 'Matched it!' : won.includes('set') ? 'Match that!' : won.includes('claim') ? 'Yours!' : won.includes('nope') ? 'No shot!' : g.game === 'closest' && next.lead?.p === turn ? 'In the lead!' : $('rhead').textContent.replace(/^\+\d+ /, '');
+  $('rtext').textContent = told(from).join(' '); lastE = next.e; $('rnews').append(chips()); $('rbuild').hidden = true;
+  const can = P.may(next); $('rnext').textContent = next.over ? 'See who won' : R.online ? 'Next' : can[0] === turn ? 'Throw again' : `Pass to ${next.players[can[0]].name}`; keep(); hud();
+  if (R.online) sending = sendThrow(R.online.code, { throw: t, stamp });
+}
+async function sendThrow(code, body) {
+  for (let k = 0; k < 5; k++) { try { const v = await B.party(`/${code}/throw`, body); return v; } catch (e) { if (e?.code === 'late') { try { return await B.party('/' + code); } catch {} } } await new Promise(q => setTimeout(q, 1200 * (k + 1))); } return null;
+}
+const stopWaiting = () => { waiting++; };
+const takeIn = v => { if (R?.online?.code !== v.code || !v.game) return; const fresh = v.seq !== R.online.seq; R.online = { ...R.online, seq: v.seq, you: v.you }; if (fresh) { const b = R.players; R.party = v.game; R.players = b; } keep(); return fresh; };
+// Someone else's go. Looks for news every few seconds, only while this screen is showing.
+async function openWait() {
+  const run = ++waiting, code = R.online.code; turn = R.online.you; show('wait'); $('rchip').hidden = $('rbuild').hidden = true; const ok = () => run === waiting && screen === 'wait' && R?.online?.code === code; let idle = 0;
+  const draw = () => {
+    const g = R.party, can = P.may(g), mine = can.includes(R.online.you), names = can.map(i => g.players[i].name), lines = told().slice(-4); hud(); partyMarks();
+    $('rhead').textContent = g.over ? 'That’s the game!' : mine ? 'Your turn!' : g.players[R.online.you].out ? 'You’re out!' : `${names.length > 1 ? 'Others are' : `${names[0]} is`} up`; $('rtext').textContent = lines.join(' ') || (g.shot || g.game !== 'horse' ? 'Waiting for their throw.' : 'Waiting for them to set a shot.');
+    $('rnews').replaceChildren(chips(), ...(idle > 600 && !mine && !g.over ? [el('button', { id: 'w-drop', textContent: `Carry on without ${names.join(' and ')}`, onclick: async () => { try { takeIn(await B.party(`/${code}/drop`, {})); } catch {} if (ok()) draw(); } })] : [])); $('rnext').hidden = !mine && !g.over; $('rnext').textContent = g.over ? 'See who won' : 'Take your throw';
+    return mine || g.over;
+  };
+  if (sending) { $('rhead').textContent = 'Sending…'; $('rtext').textContent = ''; $('rnews').replaceChildren(); $('rnext').hidden = true; const v = await sending; if (!ok()) return; if (!v) { $('rhead').textContent = 'No connection'; $('rtext').textContent = 'Your throw hasn’t been sent. Check your signal, then try again.'; $('rnext').hidden = false; $('rnext').textContent = 'Try again'; sending = null; R.online.seq = -1; return void refresh(code); } sending = null; R.online.seq = -1; takeIn(v); }
+  let ready = draw(); while (ok() && !ready) {
+    await new Promise(q => setTimeout(q, 2500)); if (!ok()) return; if (document.hidden) continue; try { const v = await B.party('/' + code); if (!ok()) return; idle = v.idle; const fresh = takeIn(v); if (fresh || idle > 600) { ready = draw(); if (ready) { A.sfx.ring(); try { navigator.vibrate?.([60, 60, 60]); } catch {} } } } catch (e) { if (e?.code === 'gone' && ok()) { save.round = null; store(); openTitle(); return; } }
+  }
+}
+async function refresh(code) { try { const v = await B.party('/' + code); if (R?.online?.code === code) takeIn(v); } catch {} }
+function partyDone() {
+  stopWaiting(); const g = R.party, w = g.winners.map(i => g.players[i].name); save.round = null; store(); world.spot(null); world.trace(null);
+  $('dhead').textContent = w.length === 1 ? `${w[0]} wins!` : w.length ? 'It’s a tie!' : 'Game over'; $('dtext').textContent = w.length > 1 ? `${w.join(' and ')} share it.` : `${P.GAMES[g.game].name} in ${S.WORLDS[g.world].name}.`;
+  $('dcards').replaceChildren(el('ol', { className: 'list who' }, ...g.players.map((q, i) => ({ q, i })).sort((a, b) => g.winners.includes(b.i) - g.winners.includes(a.i)).map(({ q, i }) => { const li = el('li', { className: g.winners.includes(i) ? 'best' : '' }, el('i'), el('span', { textContent: q.name }), el('b', { textContent: standing(i) })); li.firstChild.style.background = COLOURS[i]; return li; })));
+  $('nextlv').hidden = $('copy').hidden = $('copytext').hidden = true; A.sfx.perfect(); show('done');
+}
+async function resumeParty() {
+  const q = save.round; setCourse(q.party); clearWrecks(); R = { ...q, players: q.players.map(p => ({ ...p })) }; turn = clamp(q.turn, 0, R.players.length - 1); sending = null; lastE = q.party.e;
+  if (R.online) { openWait(); await refresh(R.online.code); if (R?.online && screen === 'wait') openWait(); } else partyGo();
+}
+/* Choosing, inviting and joining */
+function openGame(k) {
+  const G1 = P.GAMES[k], words = el('div', { className: 'period' }), draw = () => words.replaceChildren(...P.WORDS.map(w => { const e = el('button', { id: 'w-' + w, textContent: w === 'PIG' ? 'PIG (quick)' : w, onclick: () => { word = w; A.sfx.tick(); draw(); } }); e.setAttribute('aria-selected', w === word); return e; })); draw();
+  modal(el('h2', { textContent: G1.name }), el('ul', {}, ...G1.rules.map(t => el('li', { textContent: t }))), ...(k === 'horse' ? [words] : []),
+    ...(B.onSite ? [el('button', { id: 'g-online', className: 'big', textContent: 'Play on separate phones', onclick: () => askName(n => { closeModal(); openWorlds(at => host(k, n, at)); }) })] : []), el('button', { id: 'g-pass', className: B.onSite ? '' : 'big', textContent: 'Pass one phone around', onclick: () => openParty(k) }), ...(B.onSite ? [] : [el('p', { className: 'small', textContent: 'To play on separate phones, use the website version.' })]), el('button', { id: 'g-no', textContent: 'Back', onclick: openFriends }));
+}
+function askName(go) {
+  if (save.rec.nick) return go(save.rec.nick); const inp = el('input', { id: 'pname', maxLength: 14, placeholder: 'Your name', autocomplete: 'off' }), err = el('p', { className: 'err' }), ok = () => { const n = B.cleanNick(inp.value); if (!n) { err.textContent = 'Your friends need to know who you are.'; return; } save.rec.nick = n; store(); share(); go(n); };
+  inp.onkeydown = e => { if (e.key === 'Enter') ok(); }; modal(el('h2', { textContent: 'What’s your name?' }), el('p', { className: 'small', textContent: 'It also goes on the leaderboards.' }), inp, err, el('button', { id: 'pn-ok', className: 'big', textContent: 'That’s me', onclick: ok }), el('button', { id: 'pn-no', textContent: 'Not now', onclick: closeModal }));
+}
+const TROUBLE = { gone: 'That game has finished or never existed. Check the code.', started: 'That game has already started.', full: 'That game is full.', name: 'That name isn’t allowed. Change it under Boards.', many: 'That’s a lot of games for one day. Try again tomorrow.', alone: 'You need at least one friend to start.' };
+const oops = e => modal(el('h2', { textContent: 'Hmm' }), el('p', { id: 'oops', textContent: TROUBLE[e?.code] || 'Couldn’t reach the game service. Check your connection and try again.' }), el('button', { id: 'o-ok', className: 'big', textContent: 'OK', onclick: closeModal }));
+async function host(game, nick, at) { try { openLobby(await B.party('', { nick, game, word, ...at })); } catch (e) { oops(e); } }
+function joinParty(code) { askName(async nick => { try { const v = await B.party(`/${code}/join`, { nick }); if (v.game) { closeModal(); startParty(v.game, { code, you: v.you, seq: v.seq }); } else openLobby(v); } catch (e) { oops(e); } }); }
+async function openLobby(v) {
+  const run = ++waiting, code = v.code, boss = v.you === 0, link = `${SITE}?party=${code}`, L0 = v.lobby, list = el('ol', { className: 'list who' }), go = el('button', { id: 'lb-go', className: 'big', textContent: 'Start the game' }), note = el('p', { className: 'small', id: 'lb-note' }), text = `Play ${P.GAMES[L0.game].name} with me on Scrapwing! ${link}`;
+  const inv = el('button', { id: 'lb-share', className: boss ? 'big' : '', textContent: 'Invite friends', onclick: async () => { if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(text); inv.textContent = 'Link copied. Send it to them'; } catch { note.textContent = link; } } });
+  const draw = () => { list.replaceChildren(...v.lobby.names.map((n, i) => { const li = el('li', { className: i === v.you ? 'best' : '' }, el('i'), el('span', { textContent: n }), el('b', { textContent: i ? '' : 'host' })); li.firstChild.style.background = COLOURS[i]; return li; })); go.hidden = !boss || v.lobby.names.length < 2; note.textContent = boss ? (go.hidden ? 'Waiting for someone to join…' : 'Start when everyone’s here.') : `Waiting for ${v.lobby.names[0]} to start…`; };
+  const begin1 = w => { closeModal(); startParty(w.game, { code, you: w.you, seq: w.seq }); }; go.onclick = async () => { go.disabled = true; try { const w = await B.party(`/${code}/start`, {}); if (run === waiting) begin1(w); } catch (e) { go.disabled = false; note.textContent = TROUBLE[e?.code] || 'Couldn’t start just now. Try again.'; } };
+  modal(el('h2', { textContent: P.GAMES[L0.game].name }), el('p', { textContent: `${L0.game === 'horse' ? `Playing to ${L0.word}. ` : ''}${S.WORLDS[L0.world].name}.` }), el('p', { className: 'bigcode', id: 'lb-code', textContent: code }), list, inv, go, note, el('button', { id: 'lb-no', textContent: 'Leave', onclick: () => { waiting++; B.party(`/${code}/leave`, {}).catch(() => {}); closeModal(); } })); $('modal').dataset.stay = 1; draw();
+  while (run === waiting && !$('modal').hidden) { await new Promise(q => setTimeout(q, 2000)); if (run !== waiting || $('modal').hidden) return; if (document.hidden) continue; try { const w = await B.party('/' + code); if (run !== waiting) return; if (w.game) return begin1(w); v = w; draw(); } catch (e) { if (e?.code === 'gone' && run === waiting) return oops(e); } }
 }
 
 /* ---------- buttons ---------- */
+
 
 const on = (id, fn) => ($(id).onclick = e => { A.wake(); A.sfx.tick(); fn(e); });
 on('play', play); on('daily', startDaily); on('haul', startHaul); on('fresh', () => openWorlds(at => startRound(at, ['You']))); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('badges', openBadges); on('looks', () => openLocker('pilot')); on('menu', openMenu);
 on('resume', resume);
 on('toaim', () => openAim(false)); on('aimtilt', () => openTilt());
 // A new visit has to ask the phone again, and the ask must come from a real touch.
-document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', openShop); on('rnext', () => advance(false)); on('rbuild', () => advance(true));
-on('again', () => R.level ? startLevel(R.level.w, R.level.n) : R.haul ? startHaul() : R.daily ? startDaily() : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
+document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', openShop); on('rnext', () => { $('rnext').hidden = false; advance(false); }); on('rbuild', () => advance(true));
+on('again', () => R.level ? startLevel(R.level.w, R.level.n) : R.party ? (R.online ? openGame(R.party.game) : startParty(P.newGame({ ...R.party, names: R.party.players.map(q => q.name), seed: freshSeed() }))) : R.haul ? startHaul() : R.daily ? startDaily() : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
 on('copy', async () => { const t = challenge(); if (SITE && navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); $('copy').textContent = 'Copied. Paste it to a friend'; } catch { $('copytext').hidden = false; $('copytext').value = t; $('copytext').select(); $('copy').textContent = 'Select and copy the text below'; } });
 $('act').addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); act(); });
 
@@ -631,7 +731,7 @@ const up = e => {
 };
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 addEventListener('keydown', e => {
-  if (!$('modal').hidden) { if (e.key === 'Escape') closeModal(); return; } if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; keys[e.key] = 1;
+  if (!$('modal').hidden) { if (e.key === 'Escape' && !$('modal').dataset.stay) closeModal(); return; } if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; keys[e.key] = 1;
   if (e.key === ' ' && (screen === 'fly' || screen === 'aim')) { e.preventDefault(); if (e.repeat) return; A.wake(); if (screen === 'fly') act(); }
 });
 addEventListener('keyup', e => { keys[e.key] = 0; if (e.key === ' ' && screen === 'aim' && pull > 0.04) fire(); });
@@ -645,7 +745,7 @@ function drawMap() {
   if (R) { const a = screen === 'fly' && sim ? sim.yaw : yaw, o = screen === 'fly' && sim ? sim : rig; x.fillStyle = '#ffffff30'; x.beginPath(); x.moveTo(X(o.x), Y(o.z)); x.arc(X(o.x), Y(o.z), 190, a - Math.PI / 2 - 0.13, a - Math.PI / 2 + 0.13); x.fill(); }
   for (const t of course.thermals) if (!t.smoke) { x.strokeStyle = '#ffffffb0'; x.lineWidth = 2.5; x.beginPath(); for (let i = 0; i < 40; i++) { const a = i * 0.32, r = (i / 40) * t.r * k * 1.25; x.lineTo(X(t.x) + Math.cos(a) * r, Y(t.z) + Math.sin(a) * r); } x.stroke(); }
   for (const I of course.far) { x.fillStyle = LAND[course.world]; x.beginPath(); x.arc(X(I.x), Y(I.z), I.R * 0.7 * k, 0, 7); x.fill(); if (save.planes[planeKey(I.far)]) { x.fillStyle = '#ffd23f'; x.strokeStyle = '#0b3344'; x.lineWidth = 2; x.beginPath(); x.arc(X(I.x), Y(I.z), 5, 0, 7); x.fill(); x.stroke(); } }
-  for (const I of course.islands) { const [ix, iz] = S.targetCentre(I, time), b = R ? me().card.best[I.i] : 0, mv = !!I.T.moving, r = (mv ? 8 : I.type === 'volcano' ? 17 : 11) * zs; x.fillStyle = mv ? '#12304a' : LAND[course.world]; x.beginPath(); x.ellipse(X(ix), Y(iz), r * (mv ? 1.5 : 1), r * (mv ? 0.8 : 1), I.a, 0, 7); x.fill(); x.fillStyle = b === 100 ? '#ffd23f' : b ? '#ff9d3f' : '#ef3e2c'; x.beginPath(); x.arc(X(ix), Y(iz), 6 * zs, 0, 7); x.fill(); x.lineWidth = 2 * zs; x.strokeStyle = '#fff'; x.stroke(); }
+  for (const I of course.islands) { const [ix, iz] = S.targetCentre(I, time), b = R ? me().card.best[I.i] : 0, mv = !!I.T.moving, r = (mv ? 8 : I.type === 'volcano' ? 17 : 11) * zs; x.fillStyle = mv ? '#12304a' : LAND[course.world]; x.beginPath(); x.ellipse(X(ix), Y(iz), r * (mv ? 1.5 : 1), r * (mv ? 0.8 : 1), I.a, 0, 7); x.fill(); x.fillStyle = R?.party ? (R.party.owners[I.i] ? COLOURS[R.party.owners[I.i].p] : R.party.game !== 'grab' && partyBeam(I.i) ? '#ffd23f' : '#ffffff') : b === 100 ? '#ffd23f' : b ? '#ff9d3f' : '#ef3e2c'; x.beginPath(); x.arc(X(ix), Y(iz), 6 * zs, 0, 7); x.fill(); x.lineWidth = 2 * zs; x.strokeStyle = '#fff'; x.stroke(); }
   course.sky.balloons.forEach((b, i) => { if (sim?.hits['p' + i] && screen !== 'aim') return; x.fillStyle = { boost: '#ff6a4c', lift: '#5fdc7c', thread: '#6cb8ff', star: '#ffd23f' }[b.kind]; x.strokeStyle = '#0b3344'; x.lineWidth = 1.5; x.beginPath(); x.arc(X(b.x), Y(b.z), 4.5, 0, 7); x.fill(); x.stroke(); });
   x.fillStyle = '#fff'; x.beginPath(); x.arc(X(0), Y(0), 6, 0, 7); x.fill();
   if (sim && screen !== 'shop' && screen !== 'aim') { x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); for (const p of path) x.lineTo(X(p.x), Y(p.z)); x.stroke(); x.fillStyle = '#ef3e2c'; x.beginPath(); x.arc(X(sim.x), Y(sim.z), 6, 0, 7); x.fill(); x.stroke(); }
@@ -660,7 +760,7 @@ function placeLabels() {
   for (const l of labels) {
     const [x, z] = l.I.T ? S.targetCentre(l.I, time) : [l.I.x, l.I.z], o = sim && screen === 'fly' ? sim : rig, d = Math.hypot(x - o.x, z - o.z); pv.set(x, l.I.T ? HI[l.I.type] : 22, z).project(camera);
     const ok = vis && pv.z < 1 && Math.abs(pv.x) < 1.02 && Math.abs(pv.y) < 1.05 && (l.I.T ? screen === 'aim' || (d > 55 && d < 420) : screen === 'fly' && d < 460 && d > 70); l.e.style.display = ok ? '' : 'none'; if (!ok) continue;
-    const t = screen === 'aim' ? `${Math.round(d)} m${l.b ? `, ${l.b} points` : ''}` : `${Math.round(d)} m${!l.I.T && save.planes[planeKey(l.I.far)] ? ', your plane' : ''}`; if (l.t !== t) { l.s.textContent = l.t = t; l.w = l.e.offsetWidth; l.h = l.e.offsetHeight + 6; }
+    const own = l.I.T && R.party?.owners[l.I.i], t = own ? `${R.party.players[own.p].name}, ${P.RINGS[own.ring] || 'no ring'}` : screen === 'aim' ? `${Math.round(d)} m${l.b ? `, ${l.b} points` : ''}` : `${Math.round(d)} m${!l.I.T && save.planes[planeKey(l.I.far)] ? ', your plane' : ''}`; if (l.t !== t) { l.s.textContent = l.t = t; l.w = l.e.offsetWidth; l.h = l.e.offsetHeight + 6; }
     list.push({ l, x: (pv.x * 0.5 + 0.5) * W, y: (0.5 - pv.y * 0.5) * H, d });
   }
   // the nearer label keeps its place; others step aside, and none hide behind the score or map
@@ -707,7 +807,7 @@ function shoot(dt) {
   let stiff = 6, wantFov = portrait() ? 64 : 50, wl = 0, wx = 0; const land = !portrait() && H < 600;
   if (screen === 'title' || !R) { const a = titleA + (portrait() ? 0.45 : 0.5); wantEye.copy(glider.position).add(tmp.set(Math.sin(titleA) * 4.6 + Math.cos(titleA) * 5.6, 1.5, Math.cos(titleA) * 4.6 - Math.sin(titleA) * 5.6)); wantLook.copy(glider.position); stiff = 60; wl = portrait() ? 0.02 : land ? 0.2 : 0; wantFov = portrait() ? 58 : 46; }
   else if (screen === 'shop') { const d = portrait() ? 6.6 + Math.max(0, sheet - 0.2) * 24 : 6; fwd(yaw); wantEye.set(rig.x - tmp.x * d, rig.y + 2.9, rig.z - tmp.z * d); wantLook.set(rig.x, rig.y + 1.55, rig.z); wl = land ? 0 : sheet; wx = land ? 0.24 : 0; }
-  else if (screen === 'aim') { fwd(yaw); const d = 10 + pull * 4.4; wantEye.set(rig.x - tmp.x * d, rig.y + 4.1 + pull * 0.7, rig.z - tmp.z * d); wantLook.set(rig.x + tmp.x * 40, rig.y - 2.5, rig.z + tmp.z * 40); stiff = 11; wantFov += pull * 5; wl = portrait() ? 0.17 : 0.04; }
+  else if (screen === 'aim' || (screen === 'wait' && !sim)) { fwd(yaw); const d = 10 + pull * 4.4; wantEye.set(rig.x - tmp.x * d, rig.y + 4.1 + pull * 0.7, rig.z - tmp.z * d); wantLook.set(rig.x + tmp.x * 40, rig.y - 2.5, rig.z + tmp.z * 40); stiff = 11; wantFov += pull * 5; wl = portrait() ? 0.17 : 0.04; }
   else if (screen === 'done') { orbit += dt * 0.1; wantEye.set(Math.sin(orbit) * 90, 62, -150 + Math.cos(orbit) * 150); wantLook.set(0, 8, -165); stiff = 1.6; wl = portrait() ? 0.26 : 0; }
   else if (sim && sim.phase !== 'rest') {
     if (sim.phase === 'fly') { const da = Math.atan2(Math.sin(sim.yaw - camYaw), Math.cos(sim.yaw - camYaw)); camYaw += da * (1 - Math.exp(-dt * 5)); } else camYaw += clamp(Math.atan2(Math.sin(Math.atan2(sim.vx, -sim.vz) - camYaw), Math.cos(Math.atan2(sim.vx, -sim.vz) - camYaw)), -1, 1) * dt * 1.5;
@@ -762,14 +862,14 @@ function frame(real) {
     if (lean) { input.x = lean.x; input.y = lean.y; leanDot(lean); }
     else if (steerable() && !ptr) { const kx = (keys.ArrowRight || keys.d || 0) - (keys.ArrowLeft || keys.a || 0), ky = (keys.ArrowUp || keys.w || 0) - (keys.ArrowDown || keys.s || 0); input.x = lerp(input.x, kx, 0.18); input.y = lerp(input.y, ky, 0.18); }
     acc += dt; let n = 0; while (acc >= DT && n++ < 24) { acc -= DT; S.step(sim, input, DT); if (sim.onThread) snapT = sim.t; time = sim.t; while (sim.events.length) react(sim.events.shift()); if (sim.phase === 'rest') break; }
-    $('spool').querySelector('i').style.transform = `scaleX(${sim.threadLeft / sim.threadMax})`; $('spool').className = sim.threadLeft < sim.threadMax * 0.28 ? 'low' : ''; if (!path.length || Math.hypot(path[path.length - 1].x - sim.x, path[path.length - 1].z - sim.z) > 3) path.push({ x: sim.x, z: sim.z });
+    $('spool').querySelector('i').style.transform = `scaleX(${sim.threadLeft / sim.threadMax})`; $('spool').className = sim.threadLeft < sim.threadMax * 0.28 ? 'low' : ''; if (!path.length || Math.hypot(path[path.length - 1].x - sim.x, path[path.length - 1].z - sim.z) > 3) path.push({ x: sim.x, y: sim.y, z: sim.z });
   } else time += dt;
   if (screen === 'aim') { path.length = 0; if (!ptr) { yaw = clamp(yaw + ((keys.ArrowRight || 0) - (keys.ArrowLeft || 0)) * real * 0.7, -1, 1); if (keys[' ']) pull = Math.min(1, pull + real * 0.6); } }
   A.air(sim && screen === 'fly' && sim.phase === 'fly' ? sim.v : 0);
   pose(dt); shoot(real || 0.001); glider.getWorldPosition(focus); if (screen === 'done') focus.set(0, 5, -165); else if (sim && screen === 'fly') focus.y *= 0.6;
   world.update(time, dt, camera, focus); if (course) sock.blow(gust(), time); if (course.swirl) world.setWind(gust());
   ribbons(); preview(); shadowDisc(); placeLabels();
-  const T0 = R && task(); for (const t of world.targets) t.beam.material.uniforms.o.value = R && screen !== 'done' ? (me().card.best[t.I.i] === 100 || (T0 && T0.kind !== 'score' && T0.isl !== t.I.i) ? 0 : screen === 'result' ? 0.2 : 1) : 0;
+  const T0 = R && task(); for (const t of world.targets) t.beam.material.uniforms.o.value = R && screen !== 'done' ? (R.party ? (partyBeam(t.I.i) ? 1 : 0) : me().card.best[t.I.i] === 100 || (T0 && T0.kind !== 'score' && T0.isl !== t.I.i) ? 0 : screen === 'result' ? 0.2 : 1) : 0;
   if (sim && (screen === 'fly' || screen === 'result')) {
     const d = Math.round(Math.hypot(sim.x - rig.x, sim.z - rig.z)), best = R.haul ? save.rec.haul : R.daily?.kind === 'far' ? save.rec.tChal : save.rec.far; if (meter !== d) { meter = d; $('dnow').textContent = `${d} m`; }
     if (screen === 'fly' && sim.phase !== 'rest') {
@@ -786,17 +886,19 @@ function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = 
 
 addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) A.air(0); });
 // A small handle for automated checks.
-window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
+window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startParty, P, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
 try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch {}
 openTitle(); shoot(5); requestAnimationFrame(loop);
 // A friend's link opens straight on their challenge.
 const invite = SITE && S.readCode(new URLSearchParams(location.search).get('c') || '');
-if (invite) {
+const seatCode = SITE && /^[A-Za-z]{5}$/.exec(new URLSearchParams(location.search).get('party') || '')?.[0].toUpperCase();
+if (seatCode) { history.replaceState(null, '', location.pathname); modal(el('h2', { textContent: 'You’re invited!' }), el('p', { textContent: 'A friend wants to play a party game with you.' }), el('button', { id: 'i-go', className: 'big', textContent: 'Join in', onclick: () => joinParty(seatCode) }), el('button', { id: 'i-no', textContent: 'Not now', onclick: closeModal })); }
+else if (invite) {
   history.replaceState(null, '', location.pathname);
   modal(el('h2', { textContent: 'You’ve been challenged!' }), el('p', { textContent: `Your friend scored ${invite.score} in ${S.WORLDS[invite.world].name}. Same islands, same wind. Can you beat it?` }), el('button', { id: 'i-go', className: 'big', textContent: 'Take the challenge', onclick: () => { closeModal(); startRound(invite, ['You'], invite); } }), el('button', { id: 'i-no', textContent: 'Just look around', onclick: closeModal }));
 }
 const go = new URLSearchParams(location.search).get('go');
-if (!invite && (go === 'today' || go === 'haul')) {
+if (!invite && !seatCode && (go === 'today' || go === 'haul')) {
   history.replaceState(null, '', location.pathname);
   modal(el('h2', { textContent: go === 'haul' ? 'Long Haul' : 'Today’s challenge' }), el('p', { textContent: go === 'haul' ? 'One long map, the same for everyone. How far can you fly?' : `${dailyText(daily())} in ${S.WORLDS[daily().world].name}. The same for everyone.` }), el('button', { id: 'i-go', className: 'big', textContent: 'Take the challenge', onclick: () => { closeModal(); (go === 'haul' ? startHaul : startDaily)(); } }), el('button', { id: 'i-no', textContent: 'Just look around', onclick: closeModal }));
 }

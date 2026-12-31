@@ -816,7 +816,15 @@ export function createWorld(renderer) {
     return g;
   }
 
+  const glow = new THREE.MeshBasicMaterial({ color: '#ffd23f', fog: false }), hoop = new THREE.InstancedMesh(new THREE.SphereGeometry(0.3, 10, 8), glow, 30), crumbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.8, fog: false }), 160), dot4 = new THREE.Matrix4(); let spotAt = null;
+  hoop.visible = crumbs.visible = false; hoop.frustumCulled = false; scene.add(hoop, crumbs);
+  function placeSpot(t) { // drapes over the ground, and rides along with anything that moves
+    if (!spotAt) return; let { x, z } = spotAt; const I = course.islands[spotAt.i]; if (I) { const [mu, mw] = I.T.move ? I.T.move(t) : [0, 0]; [x, z] = S.toWorld(I, spotAt.u + mu, spotAt.w + mw); }
+    for (let i = 0; i < 30; i++) { const a = (i / 30) * TAU, q = i < 28 ? spotAt.r : 0, px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q; hoop.setMatrixAt(i, dot4.makeScale(i < 28 ? 1 : 1.8, i < 28 ? 1 : 1.8, i < 28 ? 1 : 1.8).setPosition(px, Math.max(0, S.ground(course, px, pz, t).h) + 0.25, pz)); } hoop.instanceMatrix.needsUpdate = true;
+  }
+
   function setCourse(c) {
+    spotAt = null; hoop.visible = crumbs.visible = false;
     course = c;
     if (group) { scene.remove(group); group.traverse(o => { if (o.geometry && !Object.values(plants).some(p => Object.values(p).includes(o.geometry))) o.geometry.dispose(); }); }
     group = new THREE.Group(); scene.add(group); thermals = []; targets = []; boats = []; movers = []; mill = null; rainbow = null; disc = bats = null; crater = c.islands.find(I => I.type === 'volcano') || null;
@@ -950,7 +958,7 @@ export function createWorld(renderer) {
     for (const p of peaks) { p.star.rotation.y = t * 1.8; p.star.position.y = 7 + Math.sin(t * 2 + p.I.far) * 0.4; }
     boats.forEach((b, i) => { if (b.air) { b.position.y = b.y0 + Math.sin(t * 0.4 + i * 2) * 2.5; b.rotation.y = t * 0.1 + i; return; } b.position.y = Math.sin(t * 1.1 + i) * 0.15; b.rotation.z = Math.sin(t * 0.9 + i * 2) * 0.05; b.rotation.x = Math.sin(t * 0.7 + i) * 0.06; });
     puff -= dt; if (puff < 0 && crater) { puff = 0.5; const I = crater; if (camera.position.distanceTo(v.set(I.x, 20, I.z)) < 330) fx.emit(1, () => ({ x: I.x + (Math.random() - 0.5) * 9, y: 17, z: I.z + (Math.random() - 0.5) * 9, vy: 4.5, vx: U.uGust.value.x * 1.4, vz: U.uGust.value.y * 1.4, g: -0.4, drag: 0.1, size: 3, grow: 9, a: 0.26, max: 7, c: '#efe2de' })); }
-    fx.tick(dt);
+    fx.tick(dt); placeSpot(t);
   }
   return {
     scene, sun, fx, sea, setCourse, update, get targets() { return targets; }, get group() { return group; }, holder: i => movers.find(m => m.I.i === i) || null,
@@ -967,6 +975,8 @@ export function createWorld(renderer) {
     },
     claim(k, mine) { const f = flags.find(q => q.I.far === k); if (f) f.cloth.material.color.set(mine ? '#ffd23f' : '#ef3e2c'); },
     setWind(w) { U.uGust.value.set(w.x, w.z).multiplyScalar(0.22); streaks.u.uWind.value.set(w.x, 0, w.z); },
+    // Party games: a circle on the ground (for HORSE, 15 ft around the shot) and the path a shot flew.
+    spot(s) { spotAt = s; hoop.visible = !!s; }, trace(all) { const path = all?.filter(q => Math.hypot(q[0], q[2]) > 22); crumbs.visible = !!path?.length; if (!crumbs.visible) return; crumbs.count = Math.min(160, path.length); for (let i = 0; i < crumbs.count; i++) crumbs.setMatrixAt(i, dot4.makeTranslation(...path[i])); crumbs.instanceMatrix.needsUpdate = true; crumbs.computeBoundingSphere(); },
     bestAt(d) { if (bestLine) { group.remove(bestLine); bestLine.children[0].geometry.dispose(); } bestLine = null; if (course.haul && d > 60) group.add(bestLine = line(d, 'Your best', ['#ffd23f'], '#ffd23f', '#0b3344')); },
     streaks(o) { streaks.u.uO.value = o; },
     blob(x, z, r, a) { sea.u.uBlob.value.set(x, z, r, a); },
