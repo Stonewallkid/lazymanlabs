@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A 3D boat-handling simulator set at Haulover Inlet, Miami. The player drives progressively bigger and pricier boats through breaking waves while passengers get thrown overboard, engines flood and hulls sink, then moves on to tugs, container ships, cruise ships and sea rescues. Turquoise ocean, bridge, jetties and condos. Like a truck driving simulator, but with boats.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,800&family=Barlow:wght@500;600&display=swap">
-<link rel="stylesheet" href="game.css?v=5dc747b7">
+<link rel="stylesheet" href="game.css?v=d66f6eae">
 </head>
 <body class="menu">
 <canvas id="view" aria-label="Game view"></canvas>
@@ -44,11 +44,13 @@
 </div>
 
 <div id="fade" aria-hidden="true"></div><div id="tags" aria-hidden="true"></div>
-<p id="hl"></p>
+<p id="hl"></p><button id="clipb">Save this clip</button>
 <div id="memo"></div>
 <div id="modal" role="dialog" aria-modal="true"><div id="sheet"></div></div>
 
+<div id="film" role="dialog" aria-modal="true" aria-labelledby="film-t"><div id="filmbox"><canvas id="filmv" aria-label="The clip being filmed"></canvas><video id="filmp" playsinline controls loop></video></div><div id="filmui"><h2 id="film-t"></h2><p id="film-n" role="status"></p><div class="bar"><i id="filmb"></i></div><div class="act"><button id="film-share">Share</button><button id="film-save">Save video</button><button id="film-flip"></button><button id="film-x">Cancel</button></div></div></div>
+
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script src="game.js?v=9e88e1c1"></script>
+<script src="game.js?v=e1ce650d"></script>
 </body>
 </html>
