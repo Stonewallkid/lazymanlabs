@@ -1,9 +1,9 @@
 // Party games: the rules, and nothing else. The phone and the scores service both run this file,
 // so a game played across several phones always agrees with itself. It must not import anything.
 
-export const FEET = 3.28084, NEAR = 15 / FEET; // how close a GLIDE match has to land, in metres
+export const FEET = 3.28084, NEAR = 15 / FEET; // how close a FLING match has to land, in metres
 export const GAMES = {
-  horse: { name: 'GLIDE', blurb: 'Match the shot or get a letter.', rules: ['One player sets a shot, with any glider. It has to land dry.', 'If it’s in the rings, everyone else has to hit that ring or better. Outside the rings, they have to land within 15 ft of it. On a far island, landing anywhere on it counts.', 'Everyone gets the same glider and wind, and can see the path it flew.', 'Miss and you get a letter. Spell the word and you’re out.', 'The setter keeps going until they miss, but can’t use the same island twice.'] },
+  horse: { name: 'FLING', blurb: 'Match the shot or get a letter.', rules: ['One player sets a shot, with any glider. It has to land dry.', 'If it’s in the rings, everyone else has to hit that ring or better. Outside the rings, they have to land within 15 ft of it. On a far island, landing anywhere on it counts.', 'Everyone gets the same glider and wind, and can see the path it flew.', 'Miss and you get a letter. Spell the word and you’re out.', 'The setter keeps going until they miss, but can’t use the same island twice.'] },
   closest: { name: 'Closest', blurb: 'One target. Nearest gets the point.', rules: ['Every round picks a target and a glider, the same for everyone.', 'You get one throw each. Closest to the middle wins the point, even if you’re in the water.', 'Most points at the end wins. A tie goes to whoever was closer overall.'] },
   grab: { name: 'Island Grab', blurb: 'Claim islands. Steal them back.', rules: ['Land on an island to claim it.', 'Hit a better ring to steal it from someone else.', 'When the throws run out, most islands wins.'] },
   knockout: { name: 'Knockout', blurb: 'Shortest flight loses a life.', rules: ['Everyone flies the same glider as far as they can.', 'The shortest flight each round loses a life.', 'Last one flying wins.'] },
@@ -11,7 +11,7 @@ export const GAMES = {
 // How long a game lasts. The host picks; the middle one is what you get otherwise.
 export const LENGTHS = { closest: { ask: 'How many rounds?', opts: [3, 5, 10], std: 5 }, grab: { ask: 'How many throws each?', opts: [3, 5, 8], std: 5 }, knockout: { ask: 'How many lives?', opts: [1, 2, 3, 5], std: 2 } };
 export const lengthOf = (game, n) => { const L = LENGTHS[game]; return L ? (L.opts.includes(n) ? n : L.std) : 0; };
-export const WORDS = ['GLIDE', 'FLY'], MOST_PLAYERS = 6, GRAB_ROUNDS = 5, TO_WIN = 3;
+export const WORDS = ['FLING', 'FAFO'], MOST_PLAYERS = 6, GRAB_ROUNDS = 5, TO_WIN = 3;
 const KITS = [['gum', 'balsa', 'foil'], ['cardboard', 'balsa', 'balsa'], ['bubble', 'feather', 'balsa'], ['foil', 'balsa', 'rubber'], ['gum', 'feather', 'feather'], ['balsa', 'leaf', 'balsa'], ['cardboard', 'bubble', 'feather'], ['toast', 'balsa', 'foil']];
 const FAR_KITS = [['foil', 'feather', 'can'], ['can', 'balloon', 'can'], ['foil', 'silk', 'rubber'], ['carbon', 'balsa', 'can'], ['rubber', 'paper', 'can'], ['balsa', 'leaf', 'can']];
 

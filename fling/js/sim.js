@@ -1,4 +1,4 @@
-// Scrapwing rules and flight physics. No graphics here, and no randomness once a
+// The rules and flight physics. No graphics here, and no randomness once a
 // course is made: the same pull, steering and dive always land in the same spot.
 
 export const G = 14;
@@ -466,6 +466,25 @@ export function makeHaul() {
   return (haulMap = { seed: HAUL.seed, world: HAUL.world, classic: false, haul: true, islands: [], winds, thermals, far, sky: { birds, balloons }, key: 'haul', slip: 1, swirl: 0, grav: 1, boost: 1, mood: 0 });
 }
 
+/* ---------- the practice island ---------- */
+
+// Where a dive could come down, for a straight throw with this glider.
+function diveReach(b, c, pull) {
+  const s = launch(b, c, 0, 0, pull, 20), out = []; let n = 0;
+  while (s.phase === 'fly' && n++ < 2400) { step(s, { x: 0, y: 0 }, 1 / 60); if (s.onThread || s.phase !== 'fly' || n % 6) continue; const g = { ...s, hits: {}, events: [] }; dive(g); for (let k = 0; k < 500 && g.phase === 'fly'; k++) step(g, { x: 0, y: 0 }, 1 / 60); out.push(Math.hypot(g.x, g.z)); }
+  return out.length ? [Math.min(...out), Math.max(...out)] : [150, 150];
+}
+const SHORT = 0.5; // the practice thread snaps sooner, while even a heavy glider is still high enough to dive
+export const LEAST_PULL = 0.5; // a tutorial throw needs a proper pull, and then always goes at full strength
+// A light hand on the tiller for beginners: steers gently towards the island.
+export const nudgeTo = (s, I) => { const e = Math.atan2(I.x - s.x, -(I.z - s.z)) - Math.atan2(s.vx, -s.vz || 1e-3); return Math.max(-0.8, Math.min(0.8, Math.atan2(Math.sin(e), Math.cos(e)) * 4)); };
+// One calm island for the tutorial, put just where this glider can dive onto it.
+export function makePractice(b) {
+  const base = makeCourse(1000, 0), from = base.islands.find(I => I.type === 'sandbar'), calm = Array.from({ length: THROWS }, () => ({ x: 0, z: -0.4, speed: 0.4, angle: 0 })), bare = { ...base, islands: [], thermals: [], sky: { birds: [], balloons: [] }, winds: calm, practice: true };
+  const [lo, hi] = diveReach(b, bare, 1), d = Math.round(Math.max(82, lo + (hi - lo) * .42));
+  return { ...bare, key: 'practice' + d, islands: [{ ...from, i: 0, a: 0, d, x: 0, z: -d, ca: 1, sa: 0, name: 'Practice Island' }] };
+}
+
 /* ---------- today's challenge ---------- */
 
 export const DAILY_KINDS = ['score', 'far', 'aim'];
@@ -525,7 +544,7 @@ export function launch(build, course, throwIndex, yaw, power, time) {
   return {
     p, course, turn: throwIndex, g: G * course.grav, wind: course.winds[throwIndex], t: time, age: 0, phase: 'fly',
     x: SLING.x, y: SLING.y, z: SLING.z, v, gamma: LAUNCH_PITCH, yaw, bank: 0,
-    vx: 0, vy: 0, vz: 0, threadLeft: p.thread, threadMax: p.thread, hits: {}, birds: 0, pops: 0, bonus: 0, reborn: false, onThread: true, diving: false,
+    vx: 0, vy: 0, vz: 0, threadLeft: p.thread * (course.practice ? SHORT : 1), threadMax: p.thread * (course.practice ? SHORT : 1), hits: {}, birds: 0, pops: 0, bonus: 0, reborn: false, onThread: true, diving: false,
     fizz: 0, skips: 0, bounces: 0, contact: false, events: [], result: null,
   };
 }
@@ -609,6 +628,9 @@ function fly(s, input, dt) {
   s.gamma = clamp(s.gamma + ((L * Math.cos(s.bank) - g * cg) / s.v) * dt, -1.4, 1.25);
   s.yaw += ((L * Math.sin(s.bank)) / (s.v * Math.max(0.3, cg))) * dt;
 
+  if (s.course.practice && s.age > 0.8) { // the practice island helps you stay lined up
+    const I = s.course.islands[0]; if (I && I.z < s.z - 6) { const e = Math.atan2(I.x - s.x, s.z - I.z) - s.yaw; s.yaw += clamp(Math.atan2(Math.sin(e), Math.cos(e)), -0.5, 0.5) * Math.min(1, dt * (s.onThread ? 0.9 : 2.6)); }
+  }
   const near = 0.45 + 0.55 * clamp(s.y / 22, 0, 1);
   let up = 0;
   for (const th of s.course.thermals) {

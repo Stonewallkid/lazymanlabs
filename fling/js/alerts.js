@@ -14,4 +14,6 @@ async function link() {
 // Call straight from a tap: the browser's question has to come from a real touch.
 export async function turnOn() { const asked = Notification.requestPermission(); if (await asked !== 'granted') return false; await link(); return true; }
 export async function turnOff() { live = false; const reg = await navigator.serviceWorker.getRegistration(), s = await reg?.pushManager.getSubscription(); if (s) { await call('DELETE', { endpoint: s.endpoint }).catch(() => {}); await s.unsubscribe(); } }
-export async function again() { if (onSite && able() && Notification.permission === 'granted') try { await link(); } catch {} } // on later visits, without asking
+// The game used to live at /scrapwing/. A phone that turned alerts on there would hear everything twice.
+async function forgetOld() { for (const reg of await navigator.serviceWorker.getRegistrations()) if (new URL(reg.scope).pathname === '/scrapwing/' && !location.pathname.startsWith('/scrapwing/')) { const s = await reg.pushManager.getSubscription(); if (s) { await call('DELETE', { endpoint: s.endpoint }).catch(() => {}); await s.unsubscribe(); } await reg.unregister(); } }
+export async function again() { if (onSite && 'serviceWorker' in navigator) await forgetOld().catch(() => {}); if (onSite && able() && Notification.permission === 'granted') try { await link(); } catch {} } // on later visits, without asking

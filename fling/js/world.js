@@ -996,7 +996,7 @@ export function createWorld(renderer) {
     },
     claim(k, mine) { const f = flags.find(q => q.I.far === k); if (f) f.cloth.material.color.set(mine ? '#ffd23f' : '#ef3e2c'); },
     setWind(w) { U.uGust.value.set(w.x, w.z).multiplyScalar(0.22); streaks.u.uWind.value.set(w.x, 0, w.z); },
-    // Party games: a circle on the ground (for GLIDE, 15 ft around the shot) and the path a shot flew.
+    // Party games: a circle on the ground (for FLING, 15 ft around the shot) and the path a shot flew.
     spot(s) { spotAt = s; hoop.visible = !!s; }, trace(all) { const path = all?.filter(q => Math.hypot(q[0], q[2]) > 22); crumbs.visible = !!path?.length; if (!crumbs.visible) return; crumbs.count = Math.min(160, path.length); for (let i = 0; i < crumbs.count; i++) crumbs.setMatrixAt(i, dot4.makeTranslation(...path[i])); crumbs.instanceMatrix.needsUpdate = true; crumbs.computeBoundingSphere(); },
     bestAt(d) { if (bestLine) { group.remove(bestLine); bestLine.children[0].geometry.dispose(); } bestLine = null; if (course.haul && d > 60) group.add(bestLine = line(d, 'Your best', ['#ffd23f'], '#ffd23f', '#0b3344')); },
     streaks(o) { streaks.u.uO.value = o; },

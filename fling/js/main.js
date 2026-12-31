@@ -1,4 +1,4 @@
-// Scrapwing: turns, camera, input and screens.
+// Fling Around & Find Out: turns, camera, input and screens.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -115,8 +115,8 @@ function show(s) { if (s !== 'done') $('again').hidden = false; screen = s; docu
 function hint(t) { if (t) $('hint').textContent = t; $('hint').classList.toggle('on', !!t); }
 function shout(t) { const s = $('shout'); s.textContent = t; s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); }
 
-function setCourse({ seed, world: w = 0, classic = false, haul = false }) {
-  const next = haul ? S.makeHaul() : S.makeCourse(seed, w, classic); if (course?.key === next.key) return; course = next; world.setCourse(course); dots.material.color.set(w === 3 || w === 4 ? '#ef3e2c' : '#ffffff'); makeLabels();
+function setCourse({ seed, world: w = 0, classic = false, haul = false, practice = null }) {
+  const next = practice ? S.makePractice(practice) : haul ? S.makeHaul() : S.makeCourse(seed, w, classic); if (course?.key === next.key) return; course = next; world.setCourse(course); dots.material.color.set(w === 3 || w === 4 ? '#ef3e2c' : '#ffffff'); makeLabels();
 }
 let dayMemo = null;
 const daily = () => { const t = today(); if (dayMemo?.seed !== t) { const d = new Date(); dayMemo = S.dailyFor(Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5), t); } return dayMemo; };
@@ -143,7 +143,8 @@ function leavePlane(k, d) {
 const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks, badges: save.badges, stats: save.stats, roam: save.roam });
 function clearWrecks() { wrecks.forEach(scrap); wrecks = []; parkPlanes(); }
 const scrap = g => { g.removeFromParent(); g.traverse(o => o.geometry?.dispose()); };
-function newGlider() { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(R ? me().build : myBuild(), (R && me().pilot) || save.pilot); mendNormals(glider); scene.add(glider); }
+const LOGO = { nose: 'cardboard', wings: 'paper', tail: 'cardboard' }; // the glider on the icon and the front page, with nobody in it
+function newGlider(logo) { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(logo ? LOGO : R ? me().build : myBuild(), (R && me().pilot) || save.pilot); mendNormals(glider); glider.frog.visible = !logo; scene.add(glider); }
 
 function startRound(at, names, rival) {
   setCourse(at); clearWrecks();
@@ -169,12 +170,43 @@ function nextUp() {
   const N = S.WORLDS.length, ws = Array.from({ length: N }, (_, k) => ((save.at || 0) + k) % N).filter(w => open('world', w));
   for (const want of [1, 3]) for (const w of ws) for (let n = 0; n < 10; n++) if (starsOf(w, n) < want) return [w, n]; return [ws[0], 0];
 }
-function play() { if (save.round?.level) resume(); else startLevel(...nextUp()); }
+function play() { if (!save.taught && !save.thrown) startTutorial(); else if (save.round?.level) resume(); else startLevel(...nextUp()); }
 function resume() {
   if (save.round.party) return resumeParty();
   const q = save.round, w = q.world ?? 0, classic = q.classic ?? q.world === undefined, L = q.level && levelAt(q.level.w, q.level.n), kit = L ? loaner(L) : q.daily?.build; setCourse({ seed: q.seed, world: w, classic, haul: q.haul }); clearWrecks();
   R = { seed: q.seed, world: w, classic, rival: q.rival, ...(L ? { level: q.level } : {}), ...(q.daily ? { daily: q.daily } : {}), ...(q.haul ? { haul: true } : {}), ...(q.daily || q.haul ? { tally: q.tally || 0, flights: q.flights || [] } : {}), ...(q.hits ? { hits: q.hits } : {}), players: q.players.map(p => ({ ...p, build: kit ? { ...kit } : okBuild(p.build) ? p.build : { ...DEFAULT } })) };
   turn = q.turn; if (S.cardDone(me().card)) turn = Math.max(0, nextTurn()); if (q.haul) world.bestAt(save.rec.haul); const T = task(); yaw = q.haul || T?.kind === 'far' ? 0 : T?.kind === 'reach' ? course.far[T.far].a : course.islands[T?.isl ?? 0].a; begin();
+}
+/* The first go: learn by doing one real throw. It never touches a round you have saved. */
+const LESSONS = [
+  ['wings', 'Wings: how it glides', 'Some float for ages, some drop like a stone. Try a few and watch the bars.'],
+  ['nose', 'Nose: how it lands', 'Rubber bounces. Gum sticks where it hits. Cardboard just flops.'],
+  ['tail', 'Tail: how long you steer', 'You can only steer while a thread holds on. The tail decides how long it is.'],
+];
+const tut = () => R?.tut;
+function startTutorial() {
+  closeModal(); const build = { nose: 'cardboard', wings: 'cardboard', tail: 'balsa' }; setCourse({ practice: build }); clearWrecks();
+  R = { seed: 1000, world: 0, classic: false, rival: null, tut: { lesson: 0, told: {} }, players: [{ name: 'Practice', card: S.newCard(99), build }] }; turn = 0; yaw = 0; slot = LESSONS[0][0]; openShop();
+}
+function endTutorial() { save.taught = 1; if (R?.tut) { delete R.tut; R.taught = 1; } document.body.classList.remove('tut'); coach(null); store(); }
+function skipTutorial() { endTutorial(); afterTutorial(); }
+function afterTutorial() { if (save.round) openTitle(); else startLevel(...nextUp()); }
+// The big button in the workshop steps through the lessons first.
+function toSling() { const t = tut(); if (t && t.lesson < LESSONS.length - 1) { t.lesson++; slot = LESSONS[t.lesson][0]; drawShop(); return; } if (t) { setCourse({ practice: me().build }); yaw = 0; } openAim(false); }
+// A note over the flight. While it has a button, the world holds its breath.
+function coach(title, text, button) {
+  const c = $('coach'); holding = !!button; c.className = title ? 'on' : ''; if (!title) return; c.replaceChildren(el('b', { textContent: title }), ...(text ? [el('span', { textContent: text })] : []), ...(button ? [el('button', { id: 'co-ok', className: 'big', textContent: button, onclick: () => { coach(null); hover = null; } })] : []));
+}
+let holding = false, cueAt = 0;
+function tutorFlight() { // called every frame of a tutorial flight
+  const t = tut().told, touch = !mouse(); if (holding) return;
+  if (sim.onThread) {
+    if (!t.steer && sim.age > 0.55) { t.steer = 1; coach('You’re flying!', touch ? 'Drag anywhere to steer. See the red thread? You can steer for as long as it holds.' : 'Move the mouse to steer. See the red thread? You can steer for as long as it holds.', 'Let me steer'); }
+    else if (!t.cut && t.steer && sim.threadLeft < sim.threadMax * 0.42) { t.cut = 1; coach('The thread’s running out', 'When it does, it snaps and you’re on your own. You can also cut it early with the button. No thread, no drag, so you fly further.', 'Got it'); }
+  } else if (!t.snap && !sim.diving) { t.snap = 1; coach('Snap! No more steering', `You get one dive. ${touch ? 'Tap anywhere' : 'Click, or press Space,'} to use it. I’ll tell you when.`, 'Ready'); }
+  else if (sim.phase === 'fly' && !sim.diving && time - cueAt > 0.05) { // look ahead: would a dive right now hit the rings?
+    cueAt = time; const g = { ...sim, hits: { ...sim.hits }, events: [], result: null }; S.dive(g); for (let i = 0; i < 700 && g.phase !== 'rest'; i++) S.step(g, { x: 0, y: 0 }, DT); const pts = g.result?.island === 0 ? g.result.points : 0, good = pts >= (t.now ? 25 : 50); /* called when it would land well, not just catch the edge */ if (good !== !!t.now) { t.now = good; if (good) { coach('Dive now!'); A.sfx.ring(); } else coach(null); }
+  } else if (sim.diving && t.now) { t.now = false; coach(null); }
 }
 function startLevel(w, n) {
   const L = levelAt(w, n); save.at = w; setCourse({ seed: L.seed, world: w }); clearWrecks();
@@ -182,13 +214,13 @@ function startLevel(w, n) {
   yaw = L.kind === 'target' ? course.islands[L.isl].a : L.kind === 'reach' ? course.far[L.far].a : course.islands[0].a; keep(); begin();
 }
 const starsOf = (w, n) => save.levels[`${w}-${n}`] || 0, STARS = n => '★'.repeat(n) + '☆'.repeat(3 - n);
-const keep = () => { save.round = R && !R.party?.over && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
+const keep = () => { if (R?.tut || R?.taught) return store(); save.round = R && !R.party?.over && !R.players.every(p => S.cardDone(p.card)) ? { ...R, turn } : null; store(); };
 
 function hud() {
   const p = me(), many = R.players.length > 1;
   const L = level(), lv = R.level; $('total').textContent = R.party ? standing(turn).replace('–', '') : runs() ? R.tally.toLocaleString() + (task().kind === 'far' ? ' m' : '') : !L || L.kind === 'score' ? S.cardScore(p.card) : lv.best + ({ far: ' m', reach: ' m' }[L.kind] || '');
-  $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : R.party ? p.name : R.haul ? 'Long Haul' : R.daily ? 'Today’s challenge' : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
-  $('pips').replaceChildren(...Array.from({ length: R.party ? 0 : p.card.max || S.THROWS }, (_, i) => el('i', { className: i < p.card.used ? 'used' : '' })));
+  $('who').textContent = L ? `Level ${lv.n + 1}  ${STARS(levelStars(L, lv.best, lv.landed))}` : R.party || R.tut || R.taught ? p.name : R.haul ? 'Long Haul' : R.daily ? 'Today’s challenge' : many ? p.name : R.rival ? `${R.rival.score} to beat` : '';
+  $('pips').replaceChildren(...Array.from({ length: R.party || R.tut || R.taught ? 0 : p.card.max || S.THROWS }, (_, i) => el('i', { className: i < p.card.used ? 'used' : '' })));
   const w = course.winds[Math.min(round(), S.THROWS - 1)]; $('windtxt').textContent = `Wind ${Math.round(w.speed * 3)} km/h`; world.setWind(w); labelText();
 }
 
@@ -205,16 +237,16 @@ const SWATCH = {
   gum: 'radial-gradient(circle at 32% 28%,#fff 0 7%,#ffa9cd 14%,#ff6fac 62%,#e44f91)', feather: 'repeating-linear-gradient(115deg,#ffffff40 0 2px,transparent 2px 6px),linear-gradient(#5fd0e2,#1a6fc4 70%,#12305e)',
 };
 const legendArt = k => `radial-gradient(circle at 35% 30%,#ffffffcc 0 9%,transparent 24%),linear-gradient(135deg,${LEGEND_ART[k][0]},${LEGEND_ART[k][1]})`;
-function openShop() { show('shop'); newGlider(); drawShop(); hud(); spin = 0.6; sling.visible = true; }
+function openShop() { document.body.classList.toggle('tut', !!tut()); show('shop'); newGlider(); drawShop(); hud(); spin = 0.6; sling.visible = true; }
 function drawShop() {
   const b = me().build; $('gname').textContent = S.gliderName(b);
   $('slots').replaceChildren(...S.SLOTS.map(s => { const e = el('button', { role: 'tab', id: 'slot-' + s, onclick: () => { slot = s; A.sfx.tick(); drawShop(); } }, s[0].toUpperCase() + s.slice(1), el('span', { textContent: S.MATERIALS[b[s]].name })); e.setAttribute('aria-selected', s === slot); return e; }));
-  const keys = [...S.STARTERS, ...S.TRACK.filter(t => t.kind === 'mat').map(t => t.id)], kit = lent(), says = taskText(); $('shop').classList.toggle('lent', kit); $('goal').hidden = !says; if (says) $('goal').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`);
+  const keys = [...S.STARTERS, ...S.TRACK.filter(t => t.kind === 'mat').map(t => t.id)], kit = lent(), says = taskText(); $('shop').classList.toggle('lent', kit); const les = tut() && LESSONS[tut().lesson]; $('goal').hidden = !says && !les; $('goal').classList.toggle('teach', !!les); $('toaim').textContent = les && tut().lesson < 2 ? 'Next' : 'To the slingshot'; if (les) $('goal').replaceChildren(el('small', { textContent: `${tut().lesson + 1} of 3` }), el('b', { textContent: les[1] }), ` ${les[2]} `, el('button', { id: 'tut-skip', textContent: 'Skip', onclick: skipTutorial })); else if (says) $('goal').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`);
   $('mats').replaceChildren(...keys.map((k, i) => {
     const sw = el('i'), need = S.unlockAt('mat', k), locked = !open('mat', k); sw.style.background = SWATCH[k];
-    const e = el('button', { id: 'mat-' + k, className: locked ? 'locked' : '', onclick: () => {
+    const e = el('button', { id: 'mat-' + k, hidden: !!tut() && !S.STARTERS.includes(k), className: locked ? 'locked' : '', onclick: () => {
       if (locked) { A.sfx.tick(); $('note').textContent = `${S.MATERIALS[k].name} opens at ${need} career points. You have ${career()}.`; return; }
-      if (b[slot] === k) return drawShop(); if (S.isLegend(b)) Object.assign(b, okBuild(save.plain) && !S.isLegend(save.plain) ? save.plain : DEFAULT); b[slot] = k; save.build = { ...b }; save.plain = { ...b }; A.sfx.pick(i % 6); newGlider(); glider.pop(slot); drawShop(); keep();
+      if (b[slot] === k) return drawShop(); if (S.isLegend(b)) Object.assign(b, okBuild(save.plain) && !S.isLegend(save.plain) ? save.plain : DEFAULT); b[slot] = k; if (!tut() || !save.taught) { save.build = { ...b }; save.plain = { ...b }; } A.sfx.pick(i % 6); newGlider(); glider.pop(slot); drawShop(); keep();
     } }, sw, S.MATERIALS[k].short || S.MATERIALS[k].name);
     e.setAttribute('aria-pressed', b[slot] === k); if (locked) e.setAttribute('aria-label', `${S.MATERIALS[k].name}, locked until ${need} points`); return e;
   }));
@@ -230,18 +262,19 @@ function drawShop() {
 /* ---------- slingshot ---------- */
 
 function openAim(newOne) {
-  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party; if (R.party) partyMarks();
-  const says = taskText(); $('task').hidden = !says; if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`, ...(R.party ? [chips()] : []));
+  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; if (R.party) partyMarks();
+  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Slide sideways to aim. Further back means more power. Aim for the painted rings.'] : taskText(); $('task').hidden = !says; if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`, ...(R.party ? [chips()] : []));
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
-  hint(save.thrown < 2 ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
+  hint(save.thrown < 2 && !tut() ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
 }
 function fire() {
+  if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; }
   sim = S.launch(me().build, course, round(), yaw, pull, time); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
   thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
-  hover = null; show('fly'); $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible';
-  glider.frog.mood('calm'); hint(save.tilt && Look.working() ? ((save.leaned ||= 0) < 3 ? (save.leaned++, 'Lean your phone to steer.') : '') : mouse() ? ((save.moused ||= 0) < 3 ? (save.moused++, 'Move the mouse to steer.') : '') : save.thrown <= 2 ? 'Drag anywhere to steer while the thread lasts.' : ''); acc = 0;
+  hover = null; $('hand').className = ''; show('fly'); $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible';
+  glider.frog.mood('calm'); if (tut()) hint(''); else hint(save.tilt && Look.working() ? ((save.leaned ||= 0) < 3 ? (save.leaned++, 'Lean your phone to steer.') : '') : mouse() ? ((save.moused ||= 0) < 3 ? (save.moused++, 'Move the mouse to steer.') : '') : save.thrown <= 2 ? 'Drag anywhere to steer while the thread lasts.' : ''); acc = 0;
 }
-function act() { if (screen !== 'fly' || !sim) return; if (sim.onThread) S.cutThread(sim); else S.dive(sim); }
+function act() { if (screen !== 'fly' || !sim || holding) return; if (sim.onThread) S.cutThread(sim); else S.dive(sim); }
 
 /* ---------- things that happen in flight ---------- */
 
@@ -256,7 +289,7 @@ function react(e) {
   if (e.type === 'snap' && sim.threadLeft > 0) trip.cutAt = Math.min(trip.cutAt, sim.age); if (e.type === 'dive') trip.dived = true; if (e.type === 'pop') { trip.kinds[e.kind] = 1; if (e.kind === 'thread') trip.threads++; }
   if (e.type === 'bonk') { const M = course.islands.find(I => I.type === 'mill'); if (M && Math.hypot(M.x - sim.x, M.z - sim.z) < 24) trip.mill = true; }
   const k = e.type; A.sfx[k]?.(e.kind ?? e.n ?? e.hard); try { if (k !== 'rest' && k !== 'dive') navigator.vibrate?.(k === 'snap' ? 40 : 20); } catch {}
-  if (k === 'snap') { slowmo = calm ? 0 : 0.42; shout('Snap!'); if (ptr) { ptr.x = ptr.lx = ptr.nx ?? ptr.x; ptr.y = ptr.ny ?? ptr.y; ptr.look = !steerable(); } cut = true; hover = null; input = { x: 0, y: 0 }; if (!steerable()) Look.recentre(); /* however the phone is held now is straight ahead */ glider.frog.mood('panic'); $('act').textContent = 'Dive!'; $('act').className = 'dive'; $('spool').style.visibility = 'hidden'; $('stick').classList.remove('on'); hint(save.thrown <= 3 ? 'You can’t steer now. One dive left: time it over the target. Drag to look around.' : ''); burst(10, () => ({ vx: rnd(6), vy: rnd(6), vz: rnd(6), g: 2, size: 0.18, max: 0.6, c: '#ff3b2a' })); }
+  if (k === 'snap') { slowmo = calm ? 0 : 0.42; shout('Snap!'); if (ptr) { ptr.x = ptr.lx = ptr.nx ?? ptr.x; ptr.y = ptr.ny ?? ptr.y; ptr.look = !steerable(); } cut = true; hover = null; input = { x: 0, y: 0 }; if (!steerable()) Look.recentre(); /* however the phone is held now is straight ahead */ glider.frog.mood('panic'); $('act').textContent = 'Dive!'; $('act').className = 'dive'; $('spool').style.visibility = 'hidden'; $('stick').classList.remove('on'); hint(save.thrown <= 3 && !tut() ? 'You can’t steer now. One dive left: time it over the target. Drag to look around.' : ''); burst(10, () => ({ vx: rnd(6), vy: rnd(6), vz: rnd(6), g: 2, size: 0.18, max: 0.6, c: '#ff3b2a' })); }
   if (k === 'dive') { glider.frog.mood('dive'); hint(''); }
   if (k === 'bird') { world.hitSky('bird', e.i, sim.vx, sim.vz); shout(sim.birds > 1 ? `Bird ×${sim.birds}` : `Bird! +${S.BIRD_POINTS}`); shake = 0.12; }
   if (k === 'pop') {
@@ -292,7 +325,7 @@ function settle(r) {
   $('rhead').textContent = gain > 0 ? `+${gain} ${head}` : head; $('rtext').textContent = text; const chip = $('rchip'); chip.hidden = !ringed || !counts; if (ringed) { chip.textContent = ringed[0]; chip.style.background = ringed[1]; chip.style.color = ringed[2]; } $('rnews').replaceChildren(...news.map(n => el('span', { textContent: n }))); if (news.length) setTimeout(() => A.sfx.perfect(), 900); keep(); hud();
   if (S.cardDone(c) && R.players.length === 1) $('rnext').textContent = L ? 'See your stars' : run ? 'See how you did' : 'See your score';
   else { const n = nextTurn(); $('rnext').textContent = n < 0 ? 'See the scores' : n === turn ? 'Throw again' : `Pass to ${R.players[n].name}`; }
-  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
+  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); if (tut()) { coach(null); $('rbuild').hidden = true; if (r.points > 0 || c.used >= 3) { endTutorial(); $('rnext').textContent = save.round ? 'Back to the menu' : 'Start playing'; $('rnews').prepend(el('span', { textContent: 'That’s all you need. The rest, you’ll find out.' })); } else $('rnews').prepend(el('span', { textContent: 'Everyone misses at first. Have another go!' })); } setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
 }
 // Move a level's goal along, and pay out any star not won before.
 let owed = 0;
@@ -336,6 +369,7 @@ function record(r, gain, flown) {
 const share = () => B.push(save.rec);
 function nextTurn() { const n = R.players.length; for (let i = 1; i <= n; i++) { const k = (turn + i) % n; if (!S.cardDone(R.players[k].card)) return k; } return -1; }
 function advance(rebuild) {
+  if (R.taught) return afterTutorial();
   if (R.party) return partyGo();
   const n = nextTurn(); if (n < 0) return finish(); const changed = n !== turn; turn = n; keep();
   if (rebuild || (changed && me().card.used === 0)) openShop(); else openAim(true);
@@ -394,16 +428,16 @@ function finish() {
 }
 const SITE = self.SCRAPWING_SITE || '';
 function challenge() {
-  if (runs()) { const v = R.tally.toLocaleString(), t = R.haul ? `I flew ${v} m on Scrapwing’s Long Haul. Can you get further?` : R.daily.kind === 'far' ? `I flew ${v} m in today’s Scrapwing challenge. Can you beat it?` : `I scored ${v} in today’s Scrapwing challenge. Can you beat it?`; return SITE ? `${t} ${SITE}?go=${R.haul ? 'haul' : 'today'}` : t; }
+  if (runs()) { const v = R.tally.toLocaleString(), t = R.haul ? `I flew ${v} m in Long Haul on Fling Around & Find Out. Can you get further?` : R.daily.kind === 'far' ? `I flew ${v} m in today’s Fling Around & Find Out challenge. Can you beat it?` : `I scored ${v} in today’s Fling Around & Find Out challenge. Can you beat it?`; return SITE ? `${t} ${SITE}?go=${R.haul ? 'haul' : 'today'}` : t; }
   const p = R.players.reduce((a, b) => (S.cardScore(b.card) > S.cardScore(a.card) ? b : a)); 
-  const said = `I scored ${S.cardScore(p.card)} out of ${S.PERFECT} on Scrapwing. Beat me on the same course`, code = S.codeFor(R, p.card);
+  const said = `I scored ${S.cardScore(p.card)} out of ${S.PERFECT} on Fling Around & Find Out. Beat me on the same course`, code = S.codeFor(R, p.card);
   return SITE ? `${said}: ${SITE}?c=${code}` : `${said}. Open the game, tap “Party games”, then “Enter a code from a friend”, and paste: ${code}`;
 }
 
 /* ---------- title and dialogs ---------- */
 
 function openTitle() {
-  leaveRoam(); grown = 1; stopWaiting(); R = null; turn = 0; sim = null; const [w, n] = upNext(); setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(); show('title'); world.streaks(0.5); drawTitle();
+  if (tut()) endTutorial(); document.body.classList.remove('tut'); coach(null); $('hand').className = ''; leaveRoam(); grown = 1; stopWaiting(); R = null; turn = 0; sim = null; const [w, n] = upNext(); setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(true); show('title'); world.streaks(0.5); drawTitle();
 }
 const upNext = () => (save.round?.level ? [save.round.level.w, save.round.level.n] : nextUp());
 // Also runs when saved progress arrives from the scores service.
@@ -559,7 +593,7 @@ function openMove() {
   const load = () => {
     const key = /SCRAPWING-KEY-([A-Za-z0-9 -]+)/.exec(box.value), data = unpack(box.value);
     if (key && B.onSite && B.useKey(key[1])) { store(); note.textContent = 'Loading your progress…'; setTimeout(() => location.reload(), 300); return; }
-    if (!data) { note.textContent = 'That doesn’t look like a Scrapwing code. Copy the whole thing and try again.'; return; }
+    if (!data) { note.textContent = 'That doesn’t look like one of our codes. Copy the whole thing and try again.'; return; }
     mergeRec(data.rec); mergeProgress(data); if (open('pilot', data.pilot)) save.pilot = data.pilot; if (open('trail', data.trail)) save.trail = data.trail; store(); share(); sync(); closeModal(); openTitle(); shout('Welcome back!');
   };
   modal(el('h2', { textContent: 'Move my progress' }), el('p', { textContent: B.onSite ? 'This private code is your player. Use it on another phone to carry on there. Don’t share it.' : 'Copy your progress, then paste it into the game on another phone or on the website.' }), copy, out, el('p', { className: 'small', textContent: 'Got a code from somewhere else? Nothing you already have here is lost.' }), box, note, el('button', { id: 'mv-in', textContent: 'Bring it in', onclick: load }), el('button', { id: 'mv-no', textContent: 'Close', onclick: closeModal }));
@@ -571,7 +605,7 @@ const HELP = () => [
   ['Scoring', ['Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The dark dot shows the spot that counted.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`]],
   ['Extras', ['Balloons: red is speed, green is lift, blue is a fresh thread, gold is 100 points. Birds are 20.', 'Reach an island on the horizon and your best plane stays there. Land on its mountaintop to win a special plane.', `In Free Fly, ${mouse() ? 'hold the mouse button to boost and double-click to roll' : 'hold Boost to go faster and double-tap to roll'}. The radar has hunches about secrets.`]],
 ];
-function openHow(back) { modal(el('h2', { textContent: 'How to play' }), el('div', { className: 'bscroll how' }, ...HELP().flatMap(([t, L]) => [el('h3', { textContent: t }), el('ul', {}, ...L.map(q => el('li', { textContent: q })))])), el('button', { id: 'how-ok', className: 'big', textContent: 'Got it', onclick: back })); }
+function openHow(back) { modal(el('h2', { textContent: 'How to play' }), el('div', { className: 'bscroll how' }, ...HELP().flatMap(([t, L]) => [el('h3', { textContent: t }), el('ul', {}, ...L.map(q => el('li', { textContent: q })))])), el('div', { className: 'pair' }, el('button', { id: 'how-tut', textContent: 'Show me the tutorial', onclick: () => { if (F) openTitle(); startTutorial(); } }), el('button', { id: 'how-ok', className: 'big', textContent: 'Got it', onclick: back }))); }
 const tiltText = () => (save.tilt ? 'Tilt: on' : 'Tilt: off');
 const tiltLabels = () => { for (const id of ['m-tilt', 'aimtilt']) if ($(id)) $(id).textContent = tiltText(); };
 // Runs straight from the tap, with nothing in between, or iPhones say no.
@@ -734,7 +768,7 @@ const oops = e => modal(el('h2', { textContent: 'Hmm' }), el('p', { id: 'oops', 
 async function host(game, nick, at) { try { openLobby(await B.party('', { nick, game, word, len: len[game], ...at })); } catch (e) { oops(e); } }
 function joinParty(code) { askName(async nick => { try { const v = await B.party(`/${code}/join`, { nick }); if (v.game) { closeModal(); startParty(v.game, { code, you: v.you, seq: v.seq }); } else openLobby(v); } catch (e) { oops(e); } }); }
 async function openLobby(v) {
-  const run = ++waiting, code = v.code, boss = v.you === 0, link = `${SITE}?party=${code}`, L0 = v.lobby, list = el('ol', { className: 'list who' }), go = el('button', { id: 'lb-go', className: 'big', textContent: 'Start the game' }), note = el('p', { className: 'small', id: 'lb-note' }), text = `Play ${P.GAMES[L0.game].name} with me on Scrapwing! ${link}`;
+  const run = ++waiting, code = v.code, boss = v.you === 0, link = `${SITE}?party=${code}`, L0 = v.lobby, list = el('ol', { className: 'list who' }), go = el('button', { id: 'lb-go', className: 'big', textContent: 'Start the game' }), note = el('p', { className: 'small', id: 'lb-note' }), text = `Play ${P.GAMES[L0.game].name} with me on Fling Around & Find Out! ${link}`;
   const inv = el('button', { id: 'lb-share', className: boss ? 'big' : '', textContent: 'Invite friends', onclick: async () => { if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(text); inv.textContent = 'Link copied. Send it to them'; } catch { note.textContent = link; } } });
   const draw = () => { list.replaceChildren(...v.lobby.names.map((n, i) => { const li = el('li', { className: i === v.you ? 'best' : '' }, el('i'), el('span', { textContent: n }), el('b', { textContent: i ? '' : 'host' })); li.firstChild.style.background = COLOURS[i]; return li; })); go.hidden = !boss || v.lobby.names.length < 2; note.textContent = boss ? (go.hidden ? 'Waiting for someone to join…' : 'Start when everyone’s here.') : `Waiting for ${v.lobby.names[0]} to start…`; };
   const begin1 = w => { closeModal(); startParty(w.game, { code, you: w.you, seq: w.seq }); }; go.onclick = async () => { go.disabled = true; try { const w = await B.party(`/${code}/start`, {}); if (run === waiting) begin1(w); } catch (e) { go.disabled = false; note.textContent = TROUBLE[e?.code] || 'Couldn’t start just now. Try again.'; } };
@@ -822,7 +856,7 @@ function openLog() {
 const on = (id, fn) => ($(id).onclick = e => { A.wake(); A.sfx.tick(); fn(e); });
 on('play', play); on('roam', () => startRoam()); on('r-menu', openRoamMenu); { const b = $('boost'), off = () => (boost = false); b.addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); boost = true; try { b.setPointerCapture(e.pointerId); } catch {} }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, off); } on('daily', startDaily); on('haul', startHaul); on('fresh', () => openWorlds(at => startRound(at, ['You']))); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('badges', openBadges); on('looks', () => openLocker('pilot')); on('menu', openMenu);
 on('resume', resume);
-on('toaim', () => openAim(false)); on('aimtilt', () => openTilt());
+on('toaim', toSling); on('aimtilt', () => openTilt());
 // A new visit has to ask the phone again, and the ask must come from a real touch.
 document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', openShop); on('rnext', () => { $('rnext').hidden = false; advance(false); }); on('rbuild', () => advance(true));
 on('again', () => R.level ? startLevel(R.level.w, R.level.n) : R.party ? (R.online ? openGame(R.party.game) : startParty(P.newGame({ ...R.party, names: R.party.players.map(q => q.name), seed: freshSeed() }))) : R.haul ? startHaul() : R.daily ? startDaily() : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
@@ -1006,6 +1040,7 @@ const leanDot = t => { const q = $('stick'), k = RAD * 0.8; q.classList.add('on'
 function frame(real) {
   let dt = real; if (slowmo > 0) { slowmo -= real; dt = real * 0.22; }
   if (!$('modal').hidden && screen === 'fly') dt = 0;
+  if (tut() && screen === 'fly' && sim && sim.phase !== 'rest') { tutorFlight(); if (holding) dt = 0; else if (tut().told.now) dt *= 0.3; else if (sim.onThread && tut().told.steer) dt *= 0.5; }
   if (screen === 'roam') { roamFrame(dt, real); return paint(real); }
   if (sim && sim.phase !== 'rest' && screen === 'fly') {
     const tl = TRAIL_LOOK[save.trail]; if (tl?.puff && sim.phase === 'fly') for (puffs += dt * 60 * tl.rate * 0.55; puffs >= 1; puffs--) { const back = Math.random() * 0.05; world.fx.emit(1, () => ({ x: sim.x - sim.vx * (0.05 + back) + rnd(1.1), y: sim.y - sim.vy * (0.05 + back) + rnd(0.5), z: sim.z - sim.vz * (0.05 + back) + rnd(1.1), vx: rnd(1), vy: (tl.rise || 0) + rnd(0.8), vz: rnd(1), g: tl.fall || 0, drag: 0.8, size: tl.size, grow: tl.grow, max: 1.1 + Math.random() * 0.6, a: 0.85, heart: tl.heart, c: tl.puff[Math.floor(Math.random() * tl.puff.length)] })); }
@@ -1042,7 +1077,7 @@ function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = 
 
 addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) { A.air(0); A.groove(0); A.engine(null); } });
 // A small handle for automated checks.
-window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startRoam, Ro, get roam() { return F; }, get roamView() { return view; }, boost(on) { boost = on; }, startParty, P, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
+window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startTutorial, startRoam, Ro, get roam() { return F; }, get roamView() { return view; }, boost(on) { boost = on; }, startParty, P, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
 try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch {}
 openTitle(); shoot(5); requestAnimationFrame(loop);
 // A friend's link opens straight on their challenge.
