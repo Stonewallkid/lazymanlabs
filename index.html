@@ -186,6 +186,14 @@
       object-position: center 35%;
     }
 
+    /* one card per row: show the whole picture */
+    @media (max-width: 767px) {
+      img.card-image.shot {
+        height: auto;
+        aspect-ratio: 1200 / 630;
+      }
+    }
+
     .card-body {
       padding: 1.25rem;
     }
@@ -336,6 +344,30 @@
             <span class="status live">Live</span>
           </div>
           <p class="card-description">A Chrome extension that turns any webpage into a playground. Draw on the page, leave annotations, and play tag or platformer games with friends.</p>
+        </div>
+      </article>
+
+      <!-- Boats in Waves -->
+      <article class="card">
+        <a href="/boats-in-waves/" target="_blank" tabindex="-1" aria-hidden="true"><img class="card-image shot" src="/boats-in-waves/share.jpg" alt="" width="1200" height="630" loading="lazy"></a>
+        <div class="card-body">
+          <div class="card-header">
+            <h2 class="card-title"><a href="/boats-in-waves/" target="_blank">Boats in Waves</a></h2>
+            <span class="status live">Live</span>
+          </div>
+          <p class="card-description">Take bad boats through some of the worst inlets in America. Get paid, lose passengers, and save a video when it all goes wrong.</p>
+        </div>
+      </article>
+
+      <!-- Scrapwing -->
+      <article class="card">
+        <a href="/scrapwing/" target="_blank" tabindex="-1" aria-hidden="true"><img class="card-image shot" src="/scrapwing/share.jpg" alt="" width="1200" height="630" loading="lazy"></a>
+        <div class="card-body">
+          <div class="card-header">
+            <h2 class="card-title"><a href="/scrapwing/" target="_blank">Scrapwing</a></h2>
+            <span class="status live">Live</span>
+          </div>
+          <p class="card-description">Build a glider out of junk, fling it, and steer until the thread snaps. Daily challenges, leaderboards, and party games with friends.</p>
         </div>
       </article>
 
