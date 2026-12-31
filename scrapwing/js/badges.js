@@ -22,6 +22,7 @@ export const LADDERS = [
   { id: 'swims', name: 'Ditched', icon: 'drop', unit: 'splashes', value: s => s.stats.swims, tiers: [[1, 'Just a dip'], [25, 'Doggy paddle'], [100, 'Submarine captain'], [500, 'Half fish']] },
   { id: 'flights', name: 'Launches', icon: 'sling', unit: 'launches', value: s => s.stats.flights, tiers: [[10, 'One more go'], [100, 'Just one more'], [1000, 'Send help'], [10000, 'Certified pilot']] },
   { id: 'streak', name: 'Days in a row', icon: 'flame', unit: 'days', value: s => s.stats.best, tiers: [[2, 'Back again'], [7, 'Full week'], [30, 'Habit formed'], [100, 'Part of the furniture'], [365, 'A whole year']] },
+  { id: 'finds', name: 'Discoveries', icon: 'far', unit: 'finds', value: s => Object.keys(s.roam?.log || {}).length, tiers: [[1, 'Curious'], [5, 'Nosy'], [12, 'Snoop'], [24, 'Professional snoop'], [35, 'Seen everything']] },
 ];
 
 // f describes the throw that just ended

@@ -15,6 +15,7 @@ export const BOARDS = [
   { id: 'stars', name: 'Stars', field: 'stars', today: 'tStars', unit: '', blurb: 'Stars won in the levels.' },
   { id: 'total', name: 'Total km', field: 'total', scale: 1000, unit: ' km', blurb: 'Every flight added together.' },
   { id: 'badges', name: 'Badges', field: 'badges', unit: '', blurb: 'Badges earned.' },
+  { id: 'finds', name: 'Finds', field: 'finds', unit: '', blurb: 'Secrets discovered in Free Fly.' },
   { id: 'skips', name: 'Skips', field: 'skips', today: 'tSkips', unit: '', blurb: 'Most water skips in one throw.' },
 ];
 export const boardsFor = period => BOARDS.filter(b => b[period === 'today' ? 'today' : 'field']);

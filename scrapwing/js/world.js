@@ -209,12 +209,12 @@ function farDepth(world) {
   const t = new THREE.DataTexture(d, n, n, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return (farMaps[world] = t);
 }
 function makeSea() {
-  const u = { ...U, uDepth: { value: null }, uFar: { value: null }, uDeep: { value: C('#000') }, uSea: { value: C('#000') }, uShallow: { value: C('#000') }, uMov: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 9999, 1, 0)) }, uMovS: { value: [0, 1, 2].map(() => new THREE.Vector2(1, 1)) }, uMode: { value: 0 }, uSand: { value: C('#ffe6b0') }, uBlob: { value: new THREE.Vector4(0, 0, 0, 0) } };
+  const u = { ...U, uDepth: { value: null }, uFar: { value: null }, uDeep: { value: C('#000') }, uSea: { value: C('#000') }, uShallow: { value: C('#000') }, uMov: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 9999, 1, 0)) }, uMovS: { value: [0, 1, 2].map(() => new THREE.Vector2(1, 1)) }, uMode: { value: 0 }, uSand: { value: C('#ffe6b0') }, uBlob: { value: new THREE.Vector4(0, 0, 0, 0) }, uRoam: { value: new THREE.Vector4(0, 0, 1, 0) } };
   const m = new THREE.ShaderMaterial({
     uniforms: u,
     vertexShader: 'varying vec3 w; void main(){ vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }',
     fragmentShader: SKY + /* glsl */`
-    uniform sampler2D uDepth,uFar; uniform vec3 uDeep,uSea,uShallow,uSand; uniform vec4 uMov[3]; uniform vec2 uMovS[3]; uniform float uMode; uniform vec4 uBlob; varying vec3 w;
+    uniform sampler2D uDepth,uFar; uniform vec3 uDeep,uSea,uShallow,uSand; uniform vec4 uMov[3]; uniform vec2 uMovS[3]; uniform float uMode; uniform vec4 uBlob,uRoam; varying vec3 w;
     void main(){
       vec3 toCam=cameraPosition-w; float dist=length(toCam); vec3 V=toCam/dist; vec2 p=w.xz; float t=uTime;
       vec4 a=texture2D(uNoise,p*.021+vec2(t*.008,t*.005)), b=texture2D(uNoise,p*.063-vec2(t*.014,-t*.009)), c=texture2D(uNoise,p*.19+vec2(-t*.03,t*.024)), e=texture2D(uNoise,p*.0045+t*.0012);
@@ -222,7 +222,7 @@ function makeSea() {
       vec2 nn=(a.gb-.5)*.55+(b.gb-.5)*.5*sqrt(near)+(c.gb-.5)*.5*near;
       vec3 N=normalize(vec3(nn.x*.62,1.,nn.y*.62));
       vec2 m=(p-vec2(${MAP.x.toFixed(1)},${MAP.z.toFixed(1)}))/${MAP.size.toFixed(1)}+.5;
-      float h=-7.; if(m.x>0.&&m.x<1.&&m.y>0.&&m.y<1.) h=texture2D(uDepth,m+nn*.0012).r*9.-7.; else { vec2 m2=(p-vec2(${FARMAP.x.toFixed(1)},${FARMAP.z.toFixed(1)}))/${FARMAP.size.toFixed(1)}+.5; if(m2.x>0.&&m2.x<1.&&m2.y>0.&&m2.y<1.) h=texture2D(uFar,m2+nn*.0004).r*9.-7.; }
+      float h=-7.; if(uRoam.w>.5){ vec2 m3=(p-uRoam.xy)/uRoam.z+.5; if(m3.x>0.&&m3.x<1.&&m3.y>0.&&m3.y<1.) h=texture2D(uFar,m3+nn*.0005).r*9.-7.; } else if(m.x>0.&&m.x<1.&&m.y>0.&&m.y<1.) h=texture2D(uDepth,m+nn*.0012).r*9.-7.; else { vec2 m2=(p-vec2(${FARMAP.x.toFixed(1)},${FARMAP.z.toFixed(1)}))/${FARMAP.size.toFixed(1)}+.5; if(m2.x>0.&&m2.x<1.&&m2.y>0.&&m2.y<1.) h=texture2D(uFar,m2+nn*.0004).r*9.-7.; }
       float depth=max(-h,0.);
       float wd=9.; for(int i=0;i<3;i++){ vec4 m4=uMov[i]; vec2 o=p-m4.xy; wd=min(wd,length(vec2(o.x*m4.z+o.y*m4.w,o.x*m4.w-o.y*m4.z)/uMovS[i])); }
       vec3 col;
@@ -379,7 +379,7 @@ function landGeometry(h, R, place, rings = 84, seg = 128) {
   return g;
 }
 const landMats = {};
-const landMat = (k, w) => (landMats[k + w] ??= landMaterial(k, w));
+export const landMat = (k, w) => (landMats[k + w] ??= landMaterial(k, w));
 
 /* ---------- plants and rocks ---------- */
 
@@ -526,7 +526,7 @@ function plantMaterial(sway) {
 
 /* ---------- landmarks ---------- */
 
-function makeArch(world) {
+export function makeArch(world) {
   const g = new THREE.TorusGeometry(S.ARCH.R, S.ARCH.r, 26, 110, Math.PI * 1.1), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), m = Math.hypot(x, y), cx = (x / m) * S.ARCH.R, cy = (y / m) * S.ARCH.R;
@@ -536,7 +536,7 @@ function makeArch(world) {
   g.rotateZ(-Math.PI * 0.05); g.computeVertexNormals();
   return new THREE.Mesh(g, landMat('arch', world));
 }
-function makeLighthouse() {
+export function makeLighthouse() {
   const g = new THREE.Group(), std = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o });
   for (let i = 0; i < 5; i++) {
     const a = 2.5 - i * 0.2, m = new THREE.Mesh(new THREE.CylinderGeometry(a - 0.2, a, 3.4, 32), std(i % 2 ? '#fdf6ea' : '#e23b2e')); m.position.y = 1.7 + i * 3.4; g.add(m);
@@ -552,7 +552,7 @@ function makeLighthouse() {
   const roof = add(new THREE.ConeGeometry(3.6, 1.8, 4), std('#c8463a'), 3.4); roof.position.x = -4.2; roof.rotation.y = Math.PI / 4; roof.scale.z = 0.85;
   return g;
 }
-function makeWhale(world) {
+export function makeWhale(world) {
   const [cA, cB, cS, cD] = [['#1f5c86', '#3f8fb5', '#a9dbe0', '#1a4f76'], ['#2c6f98', '#8cc7de', '#ffffff', '#24608a'], ['#4a2226', '#8a3324', '#ffb347', '#3a1a20'], ['#8a78d6', '#c9b0f2', '#ffffff', '#7a68c8'], ['#b87a44', '#e2b070', '#fff0c8', '#a0663a'], ['#3c5a48', '#7fae7a', '#d8ffb0', '#2f4a3c'], ['#1c1450', '#4a2fa8', '#38f0ff', '#2a1c70'], ['#8c8ea0', '#d0d2e0', '#ffffff', '#74768a']][world];
   const g = new THREE.Group(), skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.35 });
   const b = new THREE.SphereGeometry(1, 72, 48), p = b.attributes.position;
@@ -573,7 +573,7 @@ function makeWhale(world) {
   }
   g.tail = tail; return g;
 }
-function makeDuck(world) {
+export function makeDuck(world) {
   const g = new THREE.Group(), [col, wing, beak] = [['#ffc21a', '#f7a400', '#ff7a1f'], ['#ffc52a', '#f7ab10', '#ff7a1f'], ['#c8642a', '#9a4420', '#ffb347'], ['#ffe3f1', '#ffbfe0', '#ffb454'], ['#ffd27a', '#f0b04c', '#d9662a'], ['#8fbf5a', '#6c9c44', '#d98a2c'], ['#ff4fc0', '#38e0ff', '#ffe04a'], ['#f2f3f8', '#c8cad8', '#ff8a3c']][world];
   const skin = c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.2, emissive: c, emissiveIntensity: 0.16 }), M = skin(col), W = skin(wing), B = skin(beak);
   const b = new THREE.SphereGeometry(1, 56, 40), p = b.attributes.position; // its back matches the landing surface in sim.js
@@ -586,7 +586,7 @@ function makeDuck(world) {
   const tail = new THREE.Mesh(new THREE.ConeGeometry(2.6, 6, 20), M); tail.position.set(-10.8, 4.2, 0); tail.rotation.z = 0.95; tail.scale.z = 1.3; g.add(tail);
   return g;
 }
-function makeMill(world) {
+export function makeMill(world) {
   const g = new THREE.Group(), std = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, side: THREE.DoubleSide }), [wall, roof, sail] = [['#fff6e6', '#d9482f', '#fff9ec'], ['#e6f1fa', '#2f7fb0', '#ffffff'], ['#5a4648', '#c23a1c', '#ffb866'], ['#fff0f8', '#b07fe0', '#ffd3ea'], ['#f0cf9a', '#b8512f', '#fff0d0'], ['#5c5470', '#2c2440', '#a8a0b8'], ['#2a1c70', '#ff3fb4', '#38f0ff'], ['#e8eaf2', '#4a5a8c', '#5c8cff']][world];
   const put = (geo, m, x, y, z) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); g.add(q); return q; };
   put(new THREE.CylinderGeometry(2.4, 3.4, S.MILL.h, 10), std(wall), 0, S.MILL.h / 2, 0); put(new THREE.CylinderGeometry(3.15, 3.5, 1.2, 10), std(roof), 0, 0.6, 0);
@@ -600,7 +600,7 @@ function makeMill(world) {
   }
   g.rotor = rotor; return g;
 }
-function makeShip(world) {
+export function makeShip(world) {
   const g = new THREE.Group(), [hull, trim, sail, flag] = [['#8a5230', '#ffd23f', '#fff6e4', '#1c2a33'], ['#3f6f96', '#ffffff', '#f2faff', '#d9402e'], ['#3a2a2e', '#ff8a2a', '#ffcf9a', '#d93a1a'], ['#d79be0', '#fff2c4', '#ffffff', '#ff7fb6'], ['#b8703c', '#ffe0a4', '#fff0d0', '#2f8f8a'], ['#4a5a50', '#9fd65a', '#c8d8b8', '#e8e8d8'], ['#2a1c80', '#38f0ff', '#ff5fd0', '#ffe04a'], ['#c8cad8', '#ff8a3c', '#ffffff', '#3c6cff']][world];
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), rr = S.rngFrom(6); x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 8; i++) { x.fillStyle = `rgba(0,0,0,${0.04 + rr() * 0.14})`; x.fillRect(0, i * 32, 256, 32); x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, i * 32, 256, 2.5); x.fillRect(rr() * 256, i * 32, 2.5, 32); }
   const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
@@ -633,7 +633,7 @@ function balloonTexture(kind) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const balloonMats = {};
-function makeAirship(kind) {
+export function makeAirship(kind) {
   const g = new THREE.Group(), b = new THREE.SphereGeometry(4.7, 36, 24), p = b.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < 0) { const k = 1 - 0.34 * (y / -4.7) ** 1.6; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, y * 1.22); } }
   b.computeVertexNormals(); const t = (balloonMats[kind] ??= (() => { const map = balloonTexture(kind); return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.22, roughness: 0.55 }); })()); g.add(new THREE.Mesh(b, t));
   const bk = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.4, 1.9), new THREE.MeshStandardMaterial({ color: '#b07a48', roughness: 0.9 })); bk.position.y = -8.6; g.add(bk); for (const [x, z] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) { const q = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 3, 4), bk.material); q.position.set(x, -6.7, z); g.add(q); }
@@ -731,7 +731,7 @@ function makeThermal(th) {
 }
 const BIRD = [['#fffdf6', '#4a5560'], ['#ffffff', '#9fc4e0'], ['#ffb02e', '#e0321c'], ['#ffd6ec', '#b07ae8'], ['#8a6a4a', '#3c2c20'], ['#4a3a6c', '#1c1230'], ['#38f0ff', '#ff3fb4'], ['#e8ecf6', '#5c8cff']];
 const birdMats = [];
-function makeBird(world) {
+export function makeBird(world) {
   const [birdMat, birdTip] = (birdMats[world] ??= BIRD[world].map((c, i) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, side: THREE.DoubleSide, emissive: c, emissiveIntensity: world === 6 ? 0.9 : 0.12 })));
   const b = new THREE.Group(), body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), birdMat); body.scale.set(0.9, 0.8, 2.5); b.add(body);
   b.wings = [-1, 1].map(s => {
@@ -823,11 +823,7 @@ export function createWorld(renderer) {
     for (let i = 0; i < 30; i++) { const a = (i / 30) * TAU, q = i < 28 ? spotAt.r : 0, px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q; hoop.setMatrixAt(i, dot4.makeScale(i < 28 ? 1 : 1.8, i < 28 ? 1 : 1.8, i < 28 ? 1 : 1.8).setPosition(px, Math.max(0, S.ground(course, px, pz, t).h) + 0.25, pz)); } hoop.instanceMatrix.needsUpdate = true;
   }
 
-  function setCourse(c) {
-    spotAt = null; hoop.visible = crumbs.visible = false;
-    course = c;
-    if (group) { scene.remove(group); group.traverse(o => { if (o.geometry && !Object.values(plants).some(p => Object.values(p).includes(o.geometry))) o.geometry.dispose(); }); }
-    group = new THREE.Group(); scene.add(group); thermals = []; targets = []; boats = []; movers = []; mill = null; rainbow = null; disc = bats = null; crater = c.islands.find(I => I.type === 'volcano') || null;
+  function dress(c) { // sky, light and sea colours
     const world = c.world; geo = plants[world] ??= PLANTS[world](); M = moodOf(c); U.uStars.value = M.stars || 0; U.uAurora.value = M.aurora || 0; sea.u.uMode.value = M.mode || 0;
     sea.u.uSand.value.set(['#ffe6b0', '#dff4fb', '#ffb03a', '#ffffff', '#ffe0a4', '#9aa65c', '#38f0ff', '#c4c6d0'][world]); sea.u.uMov.value.forEach(v => v.set(0, 9999, 1, 0));
     const el = (M.el * Math.PI) / 180, az = (M.az * Math.PI) / 180;
@@ -836,6 +832,14 @@ export function createWorld(renderer) {
     sun.color.set(M.sun); sun.intensity = M.sunI; hemi.color.set(M.sky); hemi.groundColor.set(M.ground); hemi.intensity = 1.75;
     scene.fog.color.set(M.hor).lerp(C(M.mid), 0.25); clouds.tint(M);
     sea.u.uDeep.value.set(M.deep); sea.u.uSea.value.set(M.sea); sea.u.uShallow.value.set(M.shallow);
+  }
+
+  function setCourse(c) {
+    spotAt = null; hoop.visible = crumbs.visible = false;
+    course = c; sea.u.uRoam.value.w = 0; if (roamMap) { roamMap.dispose(); roamMap = null; }
+    if (group) { scene.remove(group); group.traverse(o => { if (o.geometry && !Object.values(plants).some(p => Object.values(p).includes(o.geometry))) o.geometry.dispose(); }); }
+    group = new THREE.Group(); scene.add(group); thermals = []; targets = []; boats = []; movers = []; mill = null; rainbow = null; disc = bats = null; crater = c.islands.find(I => I.type === 'volcano') || null;
+    const world = c.world; dress(c);
     sea.u.uDepth.value?.dispose(); sea.u.uDepth.value = depthMap(c); sea.u.uFar.value = farDepth(world);
     envSea.material.color.set(M.sea); env?.dispose(); env = pmrem.fromScene(envScene, 0.02, 0.1, 50); scene.environment = env.texture; scene.environmentIntensity = 0.8;
 
@@ -927,9 +931,26 @@ export function createWorld(renderer) {
     mendNormals(group);
   }
 
+  /* Free Fly: an empty sea, which roamview.js fills and clears as you go. */
+  let roamMap = null; const RN = 512, RSIZE = 2100;
+  function enterRoam(world, mood) {
+    setCourse({ seed: 1, world, mood, islands: [], far: [], thermals: [], sky: { birds: [], balloons: [] }, winds: [], slip: 1 });
+    for (const o of [...group.children]) { group.remove(o); o.traverse(q => { if (q.geometry && !Object.values(plants).some(p => Object.values(p).includes(q.geometry))) q.geometry.dispose(); }); } boats = [];
+    roamMap = new THREE.DataTexture(new Uint8Array(RN * RN), RN, RN, THREE.RedFormat); roamMap.magFilter = roamMap.minFilter = THREE.LinearFilter; roamMap.needsUpdate = true; sea.u.uFar.value = roamMap; sea.u.uRoam.value.set(0, 0, RSIZE, 1); return group;
+  }
+  function roamLook(world, mood) { course.world = world; course.mood = mood; dress(course); envSea.material.color.set(M.sea); env?.dispose(); env = pmrem.fromScene(envScene, 0.02, 0.1, 50); scene.environment = env.texture; clouds.visible = !M.space; }
+  // shallows round the islands near you. Each island keeps its own small map, so this is only copying.
+  function roamDepth(isles, x, z) {
+    const step = RSIZE / (RN - 1), d = roamMap.image.data; x = Math.round(x / step) * step; z = Math.round(z / step) * step; d.fill(0);
+    for (const I of isles) { if (I.lift) continue; const n = I.shoal?.n || Math.ceil((2 * I.R) / step) + 1; I.shoal ??= (() => { const q = new Uint8Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const u = -I.R + i * step, w = -I.R + j * step; q[j * n + i] = u * u + w * w > I.R * I.R ? 0 : Math.min(255, Math.max(0, ((I.h(u, w) + 7) / 9) * 255)); } return Object.assign(q, { n }); })();
+      const i0 = Math.round((I.x - I.R - x + RSIZE / 2) / step), j0 = Math.round((I.z - I.R - z + RSIZE / 2) / step); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = i0 + i, b = j0 + j; if (a < 0 || b < 0 || a >= RN || b >= RN) continue; const k = b * RN + a, q = I.shoal[j * n + i]; if (q > d[k]) d[k] = q; } }
+    roamMap.needsUpdate = true; sea.u.uRoam.value.x = x; sea.u.uRoam.value.y = z;
+  }
+  const plantsOf = w => (plants[w] ??= PLANTS[w]());
+
   const v = new THREE.Vector3(); let puff = 0, spout = 4, spark = 0;
   function update(t, dt, camera, focus) {
-    U.uTime.value = t; sky.position.copy(camera.position); clouds.position.set(camera.position.x * 0.85, 0, camera.position.z * 0.85); if (rainbow) rainbow.position.set(-60 + camera.position.x * 0.9, -40, -950 + camera.position.z * 0.9);
+    U.uTime.value = t; sky.position.copy(camera.position); { const k = roamMap ? 1 : 0.85; clouds.position.set(camera.position.x * k, 0, camera.position.z * k); } if (rainbow) rainbow.position.set(-60 + camera.position.x * 0.9, -40, -950 + camera.position.z * 0.9);
     if (disc) { const [a, d, y] = disc.at; disc.position.set(camera.position.x + Math.sin(a) * d, y, camera.position.z - Math.cos(a) * d); disc.lookAt(camera.position.x, y, camera.position.z); }
     if (bats) bats.children.forEach(b => { const a = t * 0.35 + b.k * 0.8, q = 26 + b.k * 7; b.position.set(Math.cos(a) * q, 34 + Math.sin(t * 0.7 + b.k * 2) * 6 + b.k * 2, -110 + Math.sin(a) * q * 1.6); b.rotation.y = -a; b.children.forEach(w => (w.rotation.z = w.s * Math.sin(t * 13 + b.k) * 0.7)); });
     for (const f of flags) { if (Math.abs(f.position.z - camera.position.z) > 420) continue; const g = U.uGust.value; f.cloth.rotation.y = Math.atan2(-g.y, g.x); const p = f.cloth.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 2 - t * 7) * 0.2 * p.getX(i) * 0.4); p.needsUpdate = true; } sea.position.set(camera.position.x, 0, camera.position.z);
@@ -961,7 +982,7 @@ export function createWorld(renderer) {
     fx.tick(dt); placeSpot(t);
   }
   return {
-    scene, sun, fx, sea, setCourse, update, get targets() { return targets; }, get group() { return group; }, holder: i => movers.find(m => m.I.i === i) || null,
+    scene, sun, fx, sea, setCourse, update, enterRoam, roamLook, roamDepth, plantsOf, plantMats: mat, get targets() { return targets; }, get group() { return group; }, holder: i => movers.find(m => m.I.i === i) || null,
     resetSky() { for (const m of sky2.birds) { m.gone = undefined; m.visible = true; } for (const m of sky2.balloons) m.visible = true; },
     hitSky(type, i, vx, vz) {
       const m = (type === 'bird' ? sky2.birds : sky2.balloons)[i]; if (!m) return; const { x, y, z } = m.position, n = k => (Math.random() - 0.5) * k;

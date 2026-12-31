@@ -15,6 +15,8 @@ import { makePilot, TRAIL_LOOK } from './pilots.js';
 import { LEGEND_ART } from './legends.js';
 import * as G from './badges.js';
 import * as P from './party.js';
+import * as Ro from './roam.js';
+import { makeRoamView, makeEngine, makeClip } from './roamview.js';
 import * as Alerts from './alerts.js';
 
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, k) => a + (b - a) * k;
@@ -25,13 +27,13 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 
 const KEY = 'scrapwing.v1';
 const blankDay = () => ({ day: 0, tChal: 0, tHaul: 0, tPoints: 0, tFar: 0, tFarBuild: [], tBulls: 0, tSkips: 0, tStars: 0 });
-const blankRec = () => ({ ...blankDay(), nick: '', points: 0, haul: 0, far: 0, farBuild: [], bulls: 0, skips: 0, career: 0, day: 0, dayId: 0, stars: 0, total: 0, badges: 0, owned: null });
+const blankRec = () => ({ ...blankDay(), nick: '', points: 0, haul: 0, far: 0, farBuild: [], bulls: 0, skips: 0, career: 0, day: 0, dayId: 0, stars: 0, total: 0, badges: 0, finds: 0, owned: null });
 let save = { best: {}, round: null, thrown: 0, mute: false, build: null, names: [], rec: null, seen: 0, planes: {}, stats: null, badges: null, tilt: false, flip: false, levels: {}, peaks: {}, plain: null, pilot: 'frog', trail: 'white' };
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 if (!save.rec) { // coming from the first version: old best rounds count towards unlocks
   const old = Object.values(save.best).filter(Number.isFinite); save.rec = { ...blankRec(), points: Math.max(0, ...old), career: old.reduce((a, b) => a + b, 0) }; save.best = {}; save.seen = save.rec.career;
 } else save.rec = { ...blankRec(), ...save.rec };
-save.stats = { ...G.blankStats(), ...save.stats }; const newToBadges = !save.badges; save.badges ||= {};
+save.roam = { scrap: 0, own: ['prop'], engine: 'prop', log: {}, best: 0, ...save.roam }; save.stats = { ...G.blankStats(), ...save.stats }; const newToBadges = !save.badges; save.badges ||= {};
 // The unlock track grew and got slower. Whatever the old one had already opened stays open.
 save.rec.tPoints = Math.max(save.rec.tPoints, save.rec.day); // a daily-course round was always a round played today
 if (!Array.isArray(save.rec.owned)) save.rec.owned = S.earlierUnlocks(save.rec.career);
@@ -100,8 +102,8 @@ let sheet = 0.2, yaw = 0, pull = 0, recoil = 0, input = { x: 0, y: 0 }, keys = {
 const me = () => R.players[turn], round = () => (R.party ? R.party.n % 8 : me().card.used);
 // Flights from before badges existed weren't counted, but these ones certainly happened.
 if (newToBadges) save.stats.dist = Math.max(save.rec.far, Object.values(save.planes || {}).reduce((a, p) => a + (p?.d > 0 ? p.d : 0), 0));
-const proof = () => ({ stats: save.stats, rec: save.rec, levels: save.levels, peaks: save.peaks, reached: save.reached || {} });
-function award(flight) { const won = G.award(save.badges, proof(), flight); save.rec.total = Math.round(save.stats.dist); save.rec.badges = Object.keys(save.badges).length; return won; }
+const proof = () => ({ stats: save.stats, rec: save.rec, levels: save.levels, peaks: save.peaks, reached: save.reached || {}, roam: save.roam });
+function award(flight) { const won = G.award(save.badges, proof(), flight); save.rec.total = Math.round(save.stats.dist); save.rec.badges = Object.keys(save.badges).length; save.rec.finds = Object.keys(save.roam.log).length; return won; }
 award();
 const open = (kind, id) => S.isOpen(kind, id, career(), save.rec.owned);
 const okBuild = b => S.usable(b, career(), save.rec.owned);
@@ -138,7 +140,7 @@ function leavePlane(k, d) {
   save.planes[key] = { b: S.SLOTS.map(s => me().build[s]), x: +glider.position.x.toFixed(2), y: +(sim.y + 0.28).toFixed(2), z: +glider.position.z.toFixed(2), r: +glider.rotation.y.toFixed(2), d, at: Date.now() };
   const i = parked.findIndex(g => g.far === k); if (i >= 0) scrap(parked.splice(i, 1)[0]); world.claim(k, true); sync(); return true;
 }
-const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks, badges: save.badges, stats: save.stats });
+const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks, badges: save.badges, stats: save.stats, roam: save.roam });
 function clearWrecks() { wrecks.forEach(scrap); wrecks = []; parkPlanes(); }
 const scrap = g => { g.removeFromParent(); g.traverse(o => o.geometry?.dispose()); };
 function newGlider() { if (glider && !wrecks.includes(glider)) scrap(glider); glider = makeGlider(R ? me().build : myBuild(), (R && me().pilot) || save.pilot); mendNormals(glider); scene.add(glider); }
@@ -388,7 +390,7 @@ function challenge() {
 /* ---------- title and dialogs ---------- */
 
 function openTitle() {
-  stopWaiting(); R = null; turn = 0; sim = null; const [w, n] = upNext(); setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(); show('title'); world.streaks(0.5); drawTitle();
+  leaveRoam(); grown = 1; stopWaiting(); R = null; turn = 0; sim = null; const [w, n] = upNext(); setCourse({ seed: levelAt(w, n).seed, world: w }); clearWrecks(); newGlider(); show('title'); world.streaks(0.5); drawTitle();
 }
 const upNext = () => (save.round?.level ? [save.round.level.w, save.round.level.n] : nextUp());
 // Also runs when saved progress arrives from the scores service.
@@ -396,6 +398,7 @@ function drawTitle() {
   const q = save.round, [w, n] = upNext(), D = daily(), rec = save.rec, tc = rec.dayId === today() ? rec.tChal : 0;
   $('play').replaceChildren('Play', el('small', { textContent: `${S.WORLDS[w].name}, level ${n + 1}` })); $('resume').hidden = !q || !!q.level; $('resume').textContent = q?.party ? `Carry on ${P.GAMES[q.party.game].name}` : q?.haul ? 'Carry on your Long Haul' : q?.daily ? 'Carry on the challenge' : 'Carry on your round';
   $('daily').replaceChildren(el('b', { textContent: 'Today’s challenge' }), el('span', { textContent: dailyText(D) }), el('small', { textContent: tc ? `Your best: ${tc.toLocaleString()}${chalUnit(D)}` : 'New today' })); $('daily').style.backgroundImage = `linear-gradient(#06243a33,#06243ab8),${swatch(D.world)}`;
+  { const n = Object.keys(save.roam.log).length; $('roam').replaceChildren(el('b', { textContent: 'Free Fly' }), el('span', { textContent: 'An endless world, full of secrets' }), el('small', { textContent: n ? `${n} of ${Ro.FINDS} found` : 'New' })); }
   $('haul').replaceChildren(el('b', { textContent: 'Long Haul' }), el('span', { textContent: 'How far can you fly?' }), el('small', { textContent: rec.haul ? `Your best: ${rec.haul.toLocaleString()} m` : 'Distance map' })); track(); badgeCount();
 }
 const modal = (...kids) => { delete $('modal').dataset.stay; $('modalcard').replaceChildren(...kids); $('modal').hidden = false; };
@@ -508,13 +511,14 @@ function mergeProgress(d) { // returns [this phone learned something, this phone
   for (const [k, v] of Object.entries(isMap(d.badges))) if (G.known(k) && Number.isFinite(v) && !save.badges[k]) { save.badges[k] = v; better = true; } for (const k in save.badges) if (!isMap(d.badges)[k]) mine = true;
   save.rec.stars = Object.values(save.levels).reduce((a, b) => a + b, 0);
   for (let w = 0; w < 8; w++) for (let k = 0; k < 7; k++) { const key = `${w}-${k}`, a = save.planes[key], b = planes[key]; if (okPlane(b) && !(okPlane(a) && a.d >= b.d)) { save.planes[key] = b; (save.reached ||= {})[key] = 1; better = true; } else if (okPlane(a) && !(okPlane(b) && b.d >= a.d)) mine = true; }
+  const a = save.roam, b = isMap(d.roam), had = JSON.stringify(a); for (const k in isMap(b.log)) if (Ro.ALL_FINDS[k]) a.log[k] ||= 1; a.own = [...new Set([...a.own, ...(Array.isArray(b.own) ? b.own : [])])].filter(k => Ro.ENGINES[k]); a.scrap = Math.max(a.scrap, Math.min(1e6, num(b.scrap))); if (a.engine === 'prop' && a.own.includes(b.engine)) a.engine = b.engine; a.best = Math.max(a.best, num(b.best)); if (JSON.stringify(a) !== had) better = true; if (JSON.stringify(b) !== JSON.stringify(a)) mine = true;
   award(); return [better, mine];
 }
 function mergeRec(c) {
   const r = save.rec, parts = b => (Array.isArray(b) ? b.filter(m => S.MATERIALS[m]).slice(0, 3) : []);
   if (num(c.far) > r.far) { r.far = num(c.far); r.farBuild = parts(c.farBuild); }
   if (c.career !== undefined) r.owned = [...new Set([...r.owned, ...(Array.isArray(c.owned) ? c.owned.filter(k => typeof k === 'string').slice(0, 80) : S.earlierUnlocks(num(c.career)))])];
-  for (const k of ['points', 'haul', 'bulls', 'skips', 'career']) r[k] = Math.max(r[k], num(c[k]));
+  for (const k of ['points', 'haul', 'finds', 'bulls', 'skips', 'career']) r[k] = Math.max(r[k], num(c[k]));
   if (num(c.dayId) > r.dayId) Object.assign(r, blankDay(), { dayId: c.dayId });
   if (c.dayId === r.dayId) {
     if (num(c.tFar) > r.tFar) r.tFarBuild = parts(c.tFarBuild);
@@ -531,7 +535,7 @@ B.connect().then(cloud => {
 /* ---------- moving to another phone, or from Claude to the website ---------- */
 
 const SAVE_TAG = 'SCRAPWING-SAVE.', KEY_TAG = 'SCRAPWING-KEY-';
-const packed = () => SAVE_TAG + btoa(unescape(encodeURIComponent(JSON.stringify({ rec: save.rec, levels: save.levels, peaks: save.peaks, planes: save.planes, badges: save.badges, stats: save.stats, pilot: save.pilot, trail: save.trail })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const packed = () => SAVE_TAG + btoa(unescape(encodeURIComponent(JSON.stringify({ rec: save.rec, levels: save.levels, peaks: save.peaks, planes: save.planes, badges: save.badges, stats: save.stats, roam: save.roam, pilot: save.pilot, trail: save.trail })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function unpack(text) {
   const t = String(text), m = /SCRAPWING-SAVE\.([\w\s-]+)/.exec(t); if (!m) return null;
   try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/'))))); return o && isMap(o.rec) === o.rec ? o : null; } catch { return null; }
@@ -548,7 +552,7 @@ function openMove() {
   modal(el('h2', { textContent: 'Move my progress' }), el('p', { textContent: B.onSite ? 'This private code is your player. Use it on another phone to carry on there. Don’t share it.' : 'Copy your progress, then paste it into the game on another phone or on the website.' }), copy, out, el('p', { className: 'small', textContent: 'Got a code from somewhere else? Nothing you already have here is lost.' }), box, note, el('button', { id: 'mv-in', textContent: 'Bring it in', onclick: load }), el('button', { id: 'mv-no', textContent: 'Close', onclick: closeModal }));
 }
 
-const HELP = ['Play goes through the levels. Today’s challenge changes every day, and Long Haul is one map made for distance.', 'Party games has GLIDE and more, on one phone or several.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
+const HELP = ['Free Fly never ends. Collect scrap for better engines, and go looking: the good stuff isn’t marked, but the radar has hunches.', 'Play goes through the levels. Today’s challenge changes every day, and Long Haul is one map made for distance.', 'Party games has GLIDE and more, on one phone or several.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
 const tiltText = () => (save.tilt ? 'Tilt: on' : 'Tilt: off');
 const tiltLabels = () => { for (const id of ['m-tilt', 'aimtilt']) if ($(id)) $(id).textContent = tiltText(); };
 // Runs straight from the tap, with nothing in between, or iPhones say no.
@@ -703,11 +707,86 @@ async function openLobby(v) {
   while (run === waiting && !$('modal').hidden) { await new Promise(q => setTimeout(q, 2000)); if (run !== waiting || $('modal').hidden) return; if (document.hidden) continue; try { const w = await B.party('/' + code); if (run !== waiting) return; if (w.game) return begin1(w); v = w; draw(); } catch (e) { if (e?.code === 'gone' && run === waiting) return oops(e); } }
 }
 
+/* ---------- free fly ---------- */
+
+let F = null, view = null, motor = null, worn = {}, boost = false, foundQ = [], foundT = 0, banked = 0, chain = 0, chainT = 0, saveT = 0, tapAt = 0;
+const RAINBOW = ['#ff5a5a', '#ffb84a', '#ffee5a', '#5ad67a', '#5aa8ff', '#b07ae8'], bow = RAINBOW.map(c => makeRibbon(92, 0.17, c, { opacity: 0.9 })); bow.forEach(t => { t.visible = false; t.fadeTo?.(1); scene.add(t); });
+function startRoam(seed = 1 + Math.floor(Math.random() * 2e9)) {
+  stopWaiting(); R = null; sim = null; course = null; wrecks.forEach(scrap); wrecks = []; parked.forEach(scrap); parked = []; labels = []; $('labels').replaceChildren(); newGlider(); lookX = lookY = dragX = dragY = 0;
+  F = Ro.takeOff(seed, save.roam.engine); F.known = { ...save.roam.log }; view = makeRoamView(world, { world: F.world, mood: moodFor(F.world) }); view.sync(F, true); worn = {}; fitEngine(); banked = 0; foundQ = []; foundT = 0; boost = false; chain = 0; camYaw = 0; fov = 60; time = 20;
+  for (const q of [sling, sock, thread, dots, drop]) q.visible = false; trails.forEach(t => { t.pts.length = 0; t.visible = true; }); const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); world.streaks(1); world.setWind({ x: 1, z: -1 });
+  show('roam'); shout('Free Fly!'); hint((save.roamed ||= 0) < 3 ? 'Drag to steer. Hold Boost to go faster. Double-tap to roll.' : ''); save.roamed++; setTimeout(() => F && hint(''), 7000); eye.set(0, 34, 22); look.set(0, 26, -20); store();
+}
+const moodFor = w => Math.floor(Math.random() * S.WORLDS[w].moods);
+function fitEngine() { motor?.removeFromParent(); motor = makeEngine(F.engine); glider.body.add(motor); for (const k in worn) if (worn[k].big) worn[k].visible = true; if (glider.parts?.wings) glider.parts.wings.visible = !motor.big; }
+function leaveRoam() { if (!F) return; bank(); A.groove(0); A.engine(null); F = null; view = null; motor = null; worn = {}; for (const q of [sock, sling, thread]) q.visible = true; bow.forEach(t => { t.visible = false; t.pts.length = 0; }); course = null; foundT = 0; $('found').classList.remove('on'); }
+// Everything found or picked up is yours at once, so there's no wrong time to stop.
+function bank() { const q = save.roam; q.scrap += F.scrap - banked; banked = F.scrap; q.best = Math.max(q.best, Math.round(F.far)); award(); store(); }
+function onRoam(e) {
+  const k = e.type;
+  if (k === 'scrap') { chain = chainT > 0 ? chain + 1 : 0; chainT = 1.4; A.sfx.scrap(chain); world.fx.emit(5, () => ({ x: e.x, y: e.y, z: e.z, vx: F.vx * 0.7 + rnd(8), vy: rnd(8), vz: F.vz * 0.7 + rnd(8), g: 3, size: 0.28, max: 0.5, a: 0.9, c: e.gold ? '#ffcf2e' : '#ffffff' })); }
+  if (k === 'found') { const f = Ro.ALL_FINDS[e.id]; if (e.fresh) { save.roam.log[e.id] = 1; F.known[e.id] = 1; save.rec.career += 50; foundQ.push([f.name, Ro.CLIPS[e.id]?.does || `${Object.keys(save.roam.log).length} of ${Ro.FINDS} found`, true]); bank(); share(); sync(); } else if (Ro.CLIPS[e.id]) foundQ.push([f.name, Ro.CLIPS[e.id].does, false]); }
+  if (k === 'clip') { A.sfx.clip(); wear(); shake = 0.2; glider.pop?.('wings'); world.fx.emit(30, i => ({ x: F.x + rnd(3), y: F.y + rnd(3), z: F.z + rnd(3), vx: F.vx * 0.8 + rnd(16), vy: rnd(14), vz: F.vz * 0.8 + rnd(16), g: 4, drag: 1.5, size: -0.4, max: 1.1, c: CONF[i % 5] })); }
+  if (k === 'roll') A.sfx.whoosh(); if (k === 'fling') { A.sfx.launch(1); shout('FLIIING!'); shake = 0.6; } if (k === 'ringhit') A.sfx.scrap(e.n); if (k === 'ringmiss') A.sfx.miss(); if (k === 'under') A.sfx.whoosh(); if (k === 'cat') A.sfx.meow();
+  if (k === 'bump') { A.sfx.bounce(9); shake = e.soft ? 0.1 : 0.35; glider.frog.mood('panic'); setTimeout(() => F && glider.frog.mood('calm'), 900); world.fx.emit(16, () => ({ x: F.x + rnd(2), y: F.y - 1, z: F.z + rnd(2), vx: rnd(9), vy: 2 + Math.random() * 5, vz: rnd(9), g: 7, drag: 2, size: 0.5, grow: 0.9, max: 0.8, a: 0.6, c: '#f3dfb4' })); }
+  if (k === 'wonder') { ({ geese: A.sfx.honk, ufo: A.sfx.moo, ducks: A.sfx.quack, mooncat: A.sfx.meow, gold: A.sfx.peak }[e.id] || A.sfx.bull)(); }
+  if (k === 'sneeze') { A.sfx.sneeze(); shout('ACHOO!'); shake = 0.9; world.fx.emit(70, () => ({ x: e.x + rnd(9), y: e.y + rnd(7), z: e.z + rnd(9), vx: F.push[0] * (0.4 + Math.random()) + rnd(14), vy: 4 + rnd(18), vz: F.push[2] * (0.4 + Math.random()) + rnd(14), g: 5, drag: 0.9, size: 0.9, grow: 1.6, max: 1.8, a: 0.75, c: Math.random() > 0.4 ? '#d6ffb0' : '#ffffff' })); }
+  if (k === 'toast' && e.d < 160) A.sfx.toast(); if (k === 'gold') world.fx.emit(80, () => ({ x: e.x + rnd(6), y: e.y, z: e.z + rnd(6), vx: rnd(20), vy: 12 + Math.random() * 18, vz: rnd(20), g: 16, size: -0.7, max: 2.4, c: '#ffcf2e', floor: 0 }));
+  if (k === 'bang') { A.sfx.bang(); const c1 = RAINBOW[Math.floor(Math.random() * 6)], c2 = RAINBOW[Math.floor(Math.random() * 6)]; world.fx.emit(64, i => { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, q = Math.sqrt(1 - u * u), v = 26 + Math.random() * 6; return { x: e.x, y: e.y, z: e.z, vx: Math.cos(a) * q * v, vy: u * v, vz: Math.sin(a) * q * v, g: 7, drag: 1.3, size: 1.5, max: 1.7, a: 1, c: i % 3 ? c1 : c2 }; }); }
+  if (k === 'world' || k === 'jump') { flash(k === 'jump' ? '#ffffff' : ''); world.roamLook(e.world, moodFor(e.world)); shout(S.WORLDS[e.world].name); if (k === 'jump') { A.sfx.warp(); view.sync(F, true); [...trails, ...bow].forEach(t => (t.pts.length = 0)); eye.set(F.x - Math.sin(F.yaw) * 20, F.y + 8, F.z + Math.cos(F.yaw) * 20); look.set(F.x, F.y, F.z); } else A.sfx.ring(); }
+}
+const flash = c => { const f = $('flash'); f.style.background = c || '#fffaf0'; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); };
+function wear() { for (const k in worn) if (!F.clips[k]) { worn[k].removeFromParent(); delete worn[k]; } for (const k in F.clips) if (!worn[k]) { worn[k] = makeClip(k, F.clips[k]); mendNormals(worn[k]); glider.body.add(worn[k]); } }
+let grown = 1; const rq = new THREE.Vector3();
+function roamFrame(dt, real) {
+  if (!$('modal').hidden) dt = 0; const lean = !ptr && save.tilt ? Look.steer() : null;
+  if (lean) { input.x = lean.x; input.y = lean.y; leanDot(lean); } else if (!ptr) { const kx = (keys.ArrowRight || keys.d || 0) - (keys.ArrowLeft || keys.a || 0), ky = (keys.ArrowUp || keys.w || 0) - (keys.ArrowDown || keys.s || 0); input.x = lerp(input.x, kx, 0.15); input.y = lerp(input.y, ky, 0.15); }
+  acc += dt; let n = 0; while (acc >= DT && n++ < 24) { acc -= DT; Ro.step(F, { x: input.x, y: input.y, boost: boost || !!keys[' '] }, DT); while (F.events.length) onRoam(F.events.shift()); }
+  time += dt; view.sync(F); view.tick(F, time, dt); chainT -= dt; if ((saveT += dt) > 6) { saveT = 0; if (F.scrap !== banked) bank(); }
+  // the glider
+  const big = F.clips.tiny ? 0.4 : F.clips.huge ? 2.7 : 1; grown = lerp(grown, big, 1 - Math.exp(-dt * 3)); glider.position.set(F.x, F.y, F.z); glider.scale.setScalar(grown); const spinR = F.roll > 0 ? (1 - F.roll) ** 0.8 * Math.PI * 2 : 0; glider.rotation.set(F.pitch, -F.yaw, -F.bank * 1.1 - spinR); glider.animate(time, dt, input, F.v); motor.tick?.(time, dt, F.v); for (const k in worn) worn[k].tick?.(time, dt, input);
+  if (motor.big && F.clips.wings) motor.visible = true;
+  glider.updateMatrixWorld(true); const hot = F.boosting || F.flung > 0; if (dt && motor.tail) for (const p of motor.tail) { const col = motor.fire || motor.puff; if (!col || (!hot && Math.random() > 0.45)) continue; rq.set(...p).applyMatrix4(glider.matrixWorld); world.fx.emit(hot ? 4 : 1, i => ({ x: rq.x - F.vx * dt * i * 0.25, y: rq.y - F.vy * dt * i * 0.25, z: rq.z - F.vz * dt * i * 0.25, vx: F.vx * 0.6 + rnd(motor.puff ? 7 : 1.5), vy: rnd(motor.puff ? 5 : 1.5), vz: F.vz * 0.6 + rnd(motor.puff ? 7 : 1.5), g: motor.puff ? 2 : 0, drag: 1.5, size: (motor.fat || 1) * grown * (hot ? 0.34 : 0.2), grow: motor.puff ? 0 : -0.16, max: hot ? 0.3 : 0.18, a: 0.95, c: col[Math.floor(Math.random() * col.length)] })); }
+  bow.forEach((t, i) => { t.visible = !!F.clips.rainbow; if (!t.visible) return; if (dt) { t.pts.push(V((i - 2.5) * 0.3, -0.05, 1.5).applyMatrix4(glider.matrixWorld)); if (t.pts.length > 90) t.pts.shift(); } t.draw(camera); });
+  if (dt && F.clips.butterfly && Math.random() < 0.5) world.fx.emit(1, () => ({ x: F.x + rnd(3), y: F.y + rnd(1), z: F.z + rnd(3), vx: F.vx * 0.5, vz: F.vz * 0.5, vy: -1, g: 1, size: 0.25, max: 1, a: 1, c: RAINBOW[Math.floor(Math.random() * 6)] }));
+  if (dt && F.wet) world.fx.emit(2, () => ({ x: F.x + rnd(2), y: 0.3, z: F.z + rnd(2), vx: F.vx * 0.3 + rnd(5), vy: 3 + Math.random() * 5, vz: F.vz * 0.3 + rnd(5), g: 13, size: 0.5, grow: 0.6, max: 0.8, a: 0.8, c: SPLASH[F.world][0] }));
+  if (dt) trails.forEach((t, i) => { t.pts.push(V((i ? 1 : -1) * 1.2, 0.35, 0.1).applyMatrix4(glider.matrixWorld)); if (t.pts.length > 44) t.pts.shift(); t.fadeTo(0.15 + clamp((F.v - 20) / 50, 0, 1) * 0.5); }); trails.forEach(t => t.draw(camera));
+  // the camera hangs back further the faster and the bigger you are
+  const da = Math.atan2(Math.sin(F.yaw - camYaw), Math.cos(F.yaw - camYaw)); camYaw += da * (1 - Math.exp(-dt * 4)); fwd(camYaw); const back = 5 + 3.4 * Math.max(0.55, grown) + clamp((F.v - 25) / 40, 0, 2), rise = 2 + grown * 0.9;
+  wantEye.set(F.x - tmp.x * back, F.y + rise - F.pitch * 3, F.z - tmp.z * back); wantLook.set(F.x + tmp.x * 14, F.y + F.pitch * 8 - 0.2, F.z + tmp.z * 14); wantEye.y = Math.max(wantEye.y, Ro.groundAt(F, wantEye.x, wantEye.z, wantEye.y) + 1.4, 1.2);
+  const lag = 1 - Math.exp(-dt * 13); if (dt) { eye.x += F.vx * dt; eye.y += F.vy * dt * 0.9; eye.z += F.vz * dt; look.x += F.vx * dt; look.y += F.vy * dt; look.z += F.vz * dt; } eye.lerp(wantEye, lag * 0.6); look.lerp(wantLook, lag * 0.8); fov = lerp(fov, (portrait() ? 66 : 54) + (calm ? 0 : clamp((F.v - 30) / 60, 0, 1.4) * 16), 1 - Math.exp(-dt * 3)); lift = lerp(lift, portrait() ? 0.05 : 0, 0.1); liftX = lerp(liftX, 0, 0.1);
+  camera.position.copy(eye); camera.lookAt(look); shake *= Math.exp(-dt * 6); if (shake > 0.01) { camera.position.x += rnd(shake); camera.position.y += rnd(shake); } camera.fov = fov; camera.setViewOffset(W, H, liftX * W, lift * H, W, H); camera.updateMatrixWorld();
+  { const h = Ro.groundAt(F, F.x, F.z, F.y), hy = F.y - h; drop.visible = hy < 90; drop.quaternion.setFromUnitVectors(V(0, 0, 1), V(0, 1, 0)); drop.position.set(F.x, h + 0.14, F.z); drop.scale.setScalar((1.5 + clamp(hy * 0.05, 0, 2)) * grown); drop.material.uniforms.o.value = clamp(1 - hy * 0.012, 0, 0.8); }
+  focus.set(F.x, F.y * 0.6, F.z); world.update(time, dt, camera, focus); A.air(F.v * 0.55); A.groove(dt ? F.dance : 0); A.engine(dt ? F.engine : null, F.v);
+  // what's on the glass
+  const km = F.far >= 1000 ? `${(F.far / 1000).toFixed(1)} km` : `${Math.round(F.far)} m`; if ($('r-far').textContent !== km) $('r-far').textContent = km; const sc = `${save.roam.scrap + F.scrap - banked}`; if ($('r-scrap').textContent !== sc) $('r-scrap').textContent = sc; if ($('r-where').textContent !== S.WORLDS[F.world].name) $('r-where').textContent = S.WORLDS[F.world].name;
+  $('r-fuel').style.transform = `scaleX(${F.energy})`; $('boost').classList.toggle('on', hot); foundT -= real; if (foundT < 0 && foundQ.length) { const [a, b, fresh] = foundQ.shift(); $('found').replaceChildren(el('small', { textContent: fresh ? 'Discovered' : 'Clipped on' }), el('b', { textContent: a }), el('span', { textContent: b })); $('found').classList.add('on'); foundT = foundQ.length ? 1.8 : 3.4; if (fresh) A.sfx.ring(); } else if (foundT < 0.3) $('found').classList.remove('on');
+  radar();
+}
+function radar() {
+  const x = $('radar').getContext('2d'), n = 208, k = n / 1100, ca = Math.cos(camYaw), sa = Math.sin(camYaw), at = (px, pz) => { const u = px - F.x, v = pz - F.z; return [n / 2 + (u * ca + v * sa) * k, n * 0.62 + (-u * sa + v * ca) * k]; }; x.fillStyle = '#0a5c80'; x.fillRect(0, 0, n, n);
+  for (const c of F.cells.values()) { const I = c.isle; if (I) { const [a, b] = at(I.x, I.z); x.fillStyle = I.lift ? '#ffffff66' : LAND[I.world]; x.beginPath(); x.arc(a, b, I.R * 0.72 * k, 0, 7); x.fill(); } for (const q of c.scrap) if (!q.got && q === c.scrap[0]) { const [a, b] = at(q.x, q.z); x.fillStyle = q.gold ? '#ffcf2e' : '#ffffffcc'; x.fillRect(a - 2, b - 2, 4, 4); } }
+  x.font = '900 30px "Nunito Sans", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; for (const q of Ro.hunches(F)) { let [a, b] = at(q.x, q.z); a = clamp(a, 14, n - 14); b = clamp(b, 16, n - 16); x.globalAlpha = 0.55 + 0.45 * Math.sin(time * 4); x.fillStyle = '#ffd23f'; x.fillText('?', a, b); x.globalAlpha = 1; }
+  x.fillStyle = '#ef3e2c'; x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.moveTo(n / 2, n * 0.62 - 12); x.lineTo(n / 2 + 8, n * 0.62 + 8); x.lineTo(n / 2 - 8, n * 0.62 + 8); x.closePath(); x.stroke(); x.fill();
+}
+function openRoamMenu() {
+  bank(); modal(el('h2', { textContent: 'Free Fly' }), el('p', { textContent: `${(F.far / 1000).toFixed(1)} km so far, ${save.roam.scrap.toLocaleString()} scrap in the bank.` }), el('button', { id: 'rm-go', className: 'big', textContent: 'Keep flying', onclick: closeModal }), el('button', { id: 'rm-hangar', textContent: 'Engines', onclick: openHangar }), el('button', { id: 'rm-log', textContent: 'Logbook', onclick: openLog }), el('button', { id: 'rm-tilt', textContent: tiltText(), onclick: () => openTilt() }),
+    el('div', { className: 'row' }, el('button', { id: 'rm-mute', textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } }), el('button', { id: 'rm-quit', textContent: 'Main menu', onclick: () => { closeModal(); sync(); openTitle(); } })));
+}
+function openHangar() {
+  const q = save.roam; modal(el('h2', { textContent: 'Engines' }), el('p', { className: 'small', textContent: `You have ${q.scrap.toLocaleString()} scrap. Pick it up as you fly, or find secrets for more.` }), el('ol', { className: 'engines' }, ...Object.entries(Ro.ENGINES).map(([k, E]) => { const own = q.own.includes(k), on = q.engine === k, can = q.scrap >= E.price; return el('li', { className: on ? 'best' : '' }, el('div', {}, el('b', { textContent: E.name }), el('small', { textContent: E.blurb }), el('s', {}, Object.assign(el('i'), { style: `width:${(E.boost / 120) * 100}%` }))), el('button', { id: 'en-' + k, disabled: !own && !can, textContent: on ? 'Fitted' : own ? 'Fit' : E.price.toLocaleString(), onclick: () => { if (on) return; if (!own) { if (!can) return; q.scrap -= E.price; q.own.push(k); A.sfx.peak(); } else A.sfx.clip(); q.engine = k; if (F) { F.engine = k; fitEngine(); } store(); sync(); openHangar(); } })); })), el('button', { id: 'en-ok', className: 'big', textContent: 'Done', onclick: () => (F ? openRoamMenu() : closeModal()) }));
+}
+function openLog() {
+  const L = save.roam.log, part = (title, set) => [el('h3', { textContent: title }), el('ol', { className: 'log' }, ...Object.entries(set).map(([k, f]) => el('li', { id: 'lg-' + k, className: L[k] ? 'got' : '' }, el('b', { textContent: L[k] ? f.name : '???' }), el('small', { textContent: L[k] ? f.does || 'Found it.' : f.hint }))))];
+  modal(el('h2', { textContent: 'Logbook' }), el('p', { className: 'small', textContent: `${Object.keys(L).length} of ${Ro.FINDS} found. The rest are only clues.` }), el('div', { className: 'bscroll' }, ...part('Things out there', Ro.WONDERS), ...part('Things to clip on', Ro.CLIPS), ...part('Things to do', Ro.DEEDS)), el('button', { id: 'lg-ok', className: 'big', textContent: 'Done', onclick: () => (F ? openRoamMenu() : closeModal()) }));
+}
+
 /* ---------- buttons ---------- */
 
 
+
 const on = (id, fn) => ($(id).onclick = e => { A.wake(); A.sfx.tick(); fn(e); });
-on('play', play); on('daily', startDaily); on('haul', startHaul); on('fresh', () => openWorlds(at => startRound(at, ['You']))); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('badges', openBadges); on('looks', () => openLocker('pilot')); on('menu', openMenu);
+on('play', play); on('roam', () => startRoam()); on('r-menu', openRoamMenu); { const b = $('boost'), off = () => (boost = false); b.addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); boost = true; try { b.setPointerCapture(e.pointerId); } catch {} }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, off); } on('daily', startDaily); on('haul', startHaul); on('fresh', () => openWorlds(at => startRound(at, ['You']))); on('boards', () => openBoards()); on('dboards', () => R?.haul ? openBoards('haul', 'all') : R?.daily ? openBoards('course', 'today') : openBoards()); on('friends', openFriends); on('levels', () => openLevels()); on('locker', () => openLocker()); on('badges', openBadges); on('looks', () => openLocker('pilot')); on('menu', openMenu);
 on('resume', resume);
 on('toaim', () => openAim(false)); on('aimtilt', () => openTilt());
 // A new visit has to ask the phone again, and the ask must come from a real touch.
@@ -741,7 +820,7 @@ canvas.addEventListener('pointermove', e => {
   if (screen === 'result') { orbit = ptr.orbit - dx * 0.01; return; }
   if (screen === 'shop') { spin = ptr.spin + dx * 0.012; spinV = (e.clientX - ptr.lx) * 0.012; ptr.lx = e.clientX; }
   if (screen === 'aim') { const o = pull; yaw = clamp(ptr.yaw - (dx / Math.min(W, 520)) * 1.25, -1, 1); pull = clamp((dy - 14) / (Math.min(H, 900) * 0.3), 0, 1); if (Math.abs(pull - o) > 0.02) A.sfx.creak(pull); if (pull > 0.12) hint(''); }
-  if (screen === 'fly' && steerable()) {
+  if ((screen === 'fly' && steerable()) || screen === 'roam') {
     let k = Math.hypot(dx, dy) / RAD; if (k > 1) { ptr.x = e.clientX - dx / k; ptr.y = e.clientY - dy / k; }
     input.x = clamp((e.clientX - ptr.x) / RAD, -1, 1); input.y = clamp(-(e.clientY - ptr.y) / RAD, -1, 1);
     const s = $('stick'); s.classList.add('on'); s.style.transform = `translate(${ptr.x}px,${ptr.y}px)`; s.firstElementChild.style.transform = `translate(${input.x * RAD * 0.8}px,${-input.y * RAD * 0.8}px)`;
@@ -752,12 +831,13 @@ const up = e => {
   // a quick tap in the air is the dive; a drag was only a look around
   if (was.look) { if (e.type === 'pointerup' && !was.moved && performance.now() - was.t < 350) act(); return; }
   $('stick').classList.remove('on'); input.x = input.y = 0;
+  if (screen === 'roam' && !was.moved && performance.now() - was.t < 260) { const t = performance.now(); if (t - tapAt < 380) { Ro.roll(F); tapAt = 0; } else tapAt = t; return; }
   if (screen === 'aim') { if (e.type !== 'pointercancel' && pull > 0.04) fire(); else pull = 0; }
 };
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 addEventListener('keydown', e => {
   if (!$('modal').hidden) { if (e.key === 'Escape' && !$('modal').dataset.stay) closeModal(); return; } if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; keys[e.key] = 1;
-  if (e.key === ' ' && (screen === 'fly' || screen === 'aim')) { e.preventDefault(); if (e.repeat) return; A.wake(); if (screen === 'fly') act(); }
+  if (screen === 'roam' && e.key === 'r') Ro.roll(F); if (e.key === ' ' && screen === 'roam') e.preventDefault(); if (e.key === ' ' && (screen === 'fly' || screen === 'aim')) { e.preventDefault(); if (e.repeat) return; A.wake(); if (screen === 'fly') act(); }
 });
 addEventListener('keyup', e => { keys[e.key] = 0; if (e.key === ' ' && screen === 'aim' && pull > 0.04) fire(); });
 document.addEventListener('gesturestart', e => e.preventDefault());
@@ -880,6 +960,7 @@ const leanDot = t => { const q = $('stick'), k = RAD * 0.8; q.classList.add('on'
 function frame(real) {
   let dt = real; if (slowmo > 0) { slowmo -= real; dt = real * 0.22; }
   if (!$('modal').hidden && screen === 'fly') dt = 0;
+  if (screen === 'roam') { roamFrame(dt, real); return paint(real); }
   if (sim && sim.phase !== 'rest' && screen === 'fly') {
     const tl = TRAIL_LOOK[save.trail]; if (tl?.puff && sim.phase === 'fly') for (puffs += dt * 60 * tl.rate * 0.55; puffs >= 1; puffs--) { const back = Math.random() * 0.05; world.fx.emit(1, () => ({ x: sim.x - sim.vx * (0.05 + back) + rnd(1.1), y: sim.y - sim.vy * (0.05 + back) + rnd(0.5), z: sim.z - sim.vz * (0.05 + back) + rnd(1.1), vx: rnd(1), vy: (tl.rise || 0) + rnd(0.8), vz: rnd(1), g: tl.fall || 0, drag: 0.8, size: tl.size, grow: tl.grow, max: 1.1 + Math.random() * 0.6, a: 0.85, heart: tl.heart, c: tl.puff[Math.floor(Math.random() * tl.puff.length)] })); }
     if (sim.fizz > 0 && !sim.onThread) world.fx.emit(2, () => ({ x: sim.x - sim.vx * 0.05, y: sim.y, z: sim.z - sim.vz * 0.05, vx: -sim.vx * 0.2 + rnd(3), vy: rnd(3), vz: -sim.vz * 0.2 + rnd(3), g: 3, size: 0.3, grow: 0.5, max: 0.6, a: 0.85, c: Math.random() > 0.5 ? '#ffffff' : '#ffe3a8' }));
@@ -904,14 +985,17 @@ function frame(real) {
   }
   for (const g of parked) g.visible = g.position.distanceTo(camera.position) < 300;
   if (R && screen !== 'done') { drawMap(); const w = gust(); $('wind').firstElementChild.style.transform = `rotate(${w.angle - (screen === 'fly' ? camYaw + lookX : yaw)}rad)`; }
+  paint(real);
+}
+function paint(real) {
   if (window.scrapwing.quiet) return;
   if (quality < 4) { composer.render(real); watchdog(); } else renderer.render(scene, camera);
 }
 function loop(now) { requestAnimationFrame(loop); const ms = now - last; last = now; if (window.scrapwing.still) return; pace(ms); frame(Math.min(0.05, ms / 1000)); }
 
-addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) A.air(0); });
+addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) { A.air(0); A.groove(0); A.engine(null); } });
 // A small handle for automated checks.
-window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startParty, P, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
+window.scrapwing = { still: false, tilting: Look.working, frame, S, startLevel, startRoam, Ro, get roam() { return F; }, get roamView() { return view; }, boost(on) { boost = on; }, startParty, P, startDaily, startHaul, nextUp, daily, openLevels, openLocker, get state() { return { lookX, lookY, parked: parked.map(g => [g.far, ...g.position.toArray().map(Math.round)]), planes: save.planes, glow: bloom.enabled, screen, sim, R, turn, yaw, pull, course, time, level: quality }; }, set(o) { if ('yaw' in o) yaw = o.yaw; if ('pull' in o) pull = o.pull; if ('input' in o) input = o.input; if ('level' in o) { quality = o.level; resize(); } }, fire, act, startRound, snapCamera() { shoot(5); }, renderer, gl: { scene, camera, renderer } };
 try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch {}
 openTitle(); shoot(5); requestAnimationFrame(loop);
 // A friend's link opens straight on their challenge.
