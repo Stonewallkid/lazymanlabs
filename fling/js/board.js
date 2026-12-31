@@ -98,8 +98,8 @@ export function remove() { if (!db || state !== 'on') return; sent = ''; if (API
 // period 'today' only looks at rows whose player has played on this day.
 export async function top(board, period, day) {
   if (!db) return null;
-  if (API) { const f = fieldOf(board, period), { rows } = await ask(`/top?by=${f}${period === 'today' ? '&day=' + day : ''}`); return rows.map(r => ({ id: r.id, nick: cleanNick(r.nick) || 'Someone', value: num(r.value), extra: board.build && Array.isArray(r.build) ? buildName(r.build) : '' })).filter(r => r.value > 0); }
+  if (API) { const f = fieldOf(board, period), { rows } = await ask(`/top?by=${f}${period === 'today' ? '&day=' + day : ''}`); return rows.map(r => ({ id: r.id, flair: r.flair, nick: cleanNick(r.nick) || 'Someone', value: num(r.value), extra: board.build && Array.isArray(r.build) ? buildName(r.build) : '' })).filter(r => r.value > 0); }
   const f = fieldOf(board, period), col = db.collection('scores'), q = period === 'today' ? col.where('dayId', '==', day) : col;
   const snap = await within(q.orderBy(f, 'desc').limit(50).get(), 10000);
-  return snap.docs.map(x => ({ id: x.id, d: x.data() || {} })).map(({ id: k, d }) => ({ id: k, nick: cleanNick(d.nick) || 'Someone', value: num(d[f]), extra: buildOf(board, period, d) })).filter(r => r.value > 0);
+  return snap.docs.map(x => ({ id: x.id, d: x.data() || {} })).map(({ id: k, d }) => ({ id: k, flair: d.flair, nick: cleanNick(d.nick) || 'Someone', value: num(d[f]), extra: buildOf(board, period, d) })).filter(r => r.value > 0);
 }

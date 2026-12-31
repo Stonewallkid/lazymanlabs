@@ -23,9 +23,9 @@ export const kitOf = g => (g.game === 'horse' ? g.shot?.build || null : g.game =
 export const targetOf = g => (g.game === 'closest' ? ((g.seed >>> 3) + g.n * 5) % 6 : -1);
 export const stamp = g => `${g.n}${g.shot ? 'b' : 'a'}`; // which throw this is, so one sent twice only counts once
 
-export function newGame({ game, word, names, seed, world, len }) {
+export function newGame({ game, word, names, flairs, seed, world, len }) {
   len = lengthOf(game, len);
-  const g = { game, word: WORDS.includes(word) ? word : WORDS[0], seed, world, len, rounds: [], n: 0, e: 0, events: [], over: false, winners: [], queue: [], thrown: {}, shot: null, lead: null, setter: 0, used: [], owners: Array(6).fill(null), players: names.map(name => ({ name, out: false, letters: 0, score: 0, lives: game === 'knockout' ? len : 0 })) };
+  const g = { game, word: WORDS.includes(word) ? word : WORDS[0], seed, world, len, rounds: [], n: 0, e: 0, events: [], over: false, winners: [], queue: [], thrown: {}, shot: null, lead: null, setter: 0, used: [], owners: Array(6).fill(null), players: names.map((name, i) => ({ name, flair: flairs?.[i] || '', out: false, letters: 0, score: 0, lives: game === 'knockout' ? len : 0 })) };
   startRound(g); return g;
 }
 const note = (g, k, p, more) => { g.events.push({ id: ++g.e, k, p, ...more }); if (g.events.length > 12) g.events.shift(); };

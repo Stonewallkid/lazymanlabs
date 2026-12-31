@@ -56,6 +56,15 @@ export const FEATS = [
 export const TOTAL = LADDERS.reduce((n, l) => n + l.tiers.length, 0) + FEATS.length;
 export const known = id => FEATS.some(f => f.id === id) || LADDERS.some(l => l.tiers.some((_, i) => `${l.id}-${i}` === id));
 
+// Every badge by its id: its name, picture, metal and how it's earned. Null for anything that isn't one.
+export const METAL = ['bronze', 'silver', 'gold', 'ruby', 'ice', 'jet', 'rainbow', 'rainbow'];
+export function badge(id) {
+  const f = FEATS.find(q => q.id === id); if (f) return { id, name: f.name, icon: f.icon, metal: 'gold', how: f.how };
+  const [, k, n] = /^([a-z]+)-(\d+)$/.exec(id || '') || [], l = LADDERS.find(q => q.id === k), t = l?.tiers[+n]; if (!t) return null;
+  return { id, name: t[1], icon: l.icon, metal: METAL[+n === l.tiers.length - 1 ? 7 : Math.min(7, +n)], how: `${l.name}: ${t[0].toLocaleString()} ${l.unit}.` };
+}
+export const ALL = [...LADDERS.flatMap(l => l.tiers.map((_, i) => `${l.id}-${i}`)), ...FEATS.map(f => f.id)];
+
 // Adds anything newly earned to `have` and returns their names. Without a flight, only the ladders are checked.
 export function award(have, s, flight, now = Date.now()) {
   const won = [], give = (id, name) => { if (!have[id]) { have[id] = now; won.push(name); } };
@@ -82,4 +91,5 @@ const P = { // little pictures, 24 by 24
   bird: 'M2 9c4-3 8-2 10 2 2-4 6-5 10-2-4 0-6 2-7 5-1 2-5 2-6 0-1-3-3-5-7-5z', skip: 'M2 17q2.500-3 5 0t5 0 5 0 5 0v3H2zM4 12a5 5 0 0 1 7 0l-1.500 1.500a3 3 0 0 0-4 0zM13 10a5 5 0 0 1 7 0l-1.500 1.500a3 3 0 0 0-4 0z', drop: 'M12 2c4 6 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7 7-13z', sling: 'M4 2h4c0 6 1 8 4 8s4-2 4-8h4c0 8-2 11-6 12v8h-4v-8C6 13 4 10 4 2z',
   flame: 'M12 2c1 5 7 7 7 13a7 7 0 0 1-14 0c0-3 2-4 2-7 2 1 3 2 3 4 2-3 2-6 2-10z', cut: 'M4 4l16 13-2 2L4 8zM20 4L4 17l2 2L20 8zM5 17a3 3 0 1 0 .1 0zM19 17a3 3 0 1 0 .1 0z', duck: 'M14 3a4 4 0 0 1 4 4l4 1-4 2c0 1 2 3 2 5 0 4-4 5-9 5-6 0-9-3-9-8 3 2 6 2 8 0-1-1-1-2-1-4 0-3 2-5 5-5z', ship: 'M3 14h18l-3 6H6zM11 2h2v10h-2zM14 3l6 8h-6zM10 4v7H5z', mill: 'M10 12h4l1 10H9zM12 9l-9-6 2-2zM12 9l9-6-2-2zM12 9l-9 5 1 2zM12 9l9 5-1 2z', spool: 'M5 2h14v4H5zM5 18h14v4H5zM7 7h10v2H7zM7 11h10v2H7zM7 15h10v2H7z', gum: 'M12 3a9 9 0 1 0 .1 0zM8.500 7a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z', moon: 'M14 2a10 10 0 1 0 8 15A9 9 0 0 1 14 2z',
 };
+export const shape = icon => P[icon];
 export const picture = icon => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${P[icon]}"/></svg>`;
