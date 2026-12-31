@@ -15,6 +15,7 @@ import { makePilot, TRAIL_LOOK } from './pilots.js';
 import { LEGEND_ART } from './legends.js';
 import * as G from './badges.js';
 import * as P from './party.js';
+import * as Alerts from './alerts.js';
 
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, k) => a + (b - a) * k;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -452,8 +453,9 @@ function openLevels(w = atlas) {
   modal(el('h2', { textContent: 'Levels' }), el('p', { className: 'small', textContent: `One star opens the next level. Every new star is worth ${STAR_POINTS} career points. You have ${total} of ${N * 30}.` }), bar, rows, el('button', { id: 'lv-no', textContent: 'Close', onclick: () => { closeModal(); if (screen === 'done') openTitle(); } }));
 }
 function openFriends() {
+  const mine = el('div', { className: 'mine' }); if (B.onSite) B.party().then(({ games }) => { if (games.length) mine.replaceChildren(...games.map(q => el('button', { id: 'my-' + q.code, className: q.turn ? 'up' : '', onclick: () => openMine(q.code) }, el('b', { textContent: P.GAMES[q.game].name }), el('span', { textContent: q.names.filter((_, i) => i !== q.you).join(', ') || 'Nobody’s joined yet' }), el('em', { textContent: q.lobby ? 'Not started' : q.turn ? 'Your turn' : 'Waiting' })))); }).catch(() => {});
   const card = (id, name, blurb, go) => el('button', { id, onclick: go }, el('b', { textContent: name }), el('span', { textContent: blurb }));
-  modal(el('h2', { textContent: 'Party games' }), el('div', { className: 'games' }, ...Object.entries(P.GAMES).map(([k, G1]) => card('pg-' + k, G1.name, G1.blurb, () => openGame(k))), card('party', 'Classic round', 'Eight gliders each, most points wins.', () => openParty())),
+  modal(el('h2', { textContent: 'Party games' }), mine, el('div', { className: 'games' }, ...Object.entries(P.GAMES).map(([k, G1]) => card('pg-' + k, G1.name, G1.blurb, () => openGame(k))), card('party', 'Classic round', 'Eight gliders each, most points wins.', () => openParty())),
     el('button', { id: 'code', textContent: 'Enter a code from a friend', onclick: () => openCode() }), el('button', { id: 'f-no', textContent: 'Not now', onclick: closeModal }));
 }
 function openWorlds(go) {
@@ -546,7 +548,7 @@ function openMove() {
   modal(el('h2', { textContent: 'Move my progress' }), el('p', { textContent: B.onSite ? 'This private code is your player. Use it on another phone to carry on there. Don’t share it.' : 'Copy your progress, then paste it into the game on another phone or on the website.' }), copy, out, el('p', { className: 'small', textContent: 'Got a code from somewhere else? Nothing you already have here is lost.' }), box, note, el('button', { id: 'mv-in', textContent: 'Bring it in', onclick: load }), el('button', { id: 'mv-no', textContent: 'Close', onclick: closeModal }));
 }
 
-const HELP = ['Play goes through the levels. Today’s challenge changes every day, and Long Haul is one map made for distance.', 'Party games has HORSE and more, on one phone or several.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
+const HELP = ['Play goes through the levels. Today’s challenge changes every day, and Long Haul is one map made for distance.', 'Party games has GLIDE and more, on one phone or several.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', 'Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The black dot shows the exact spot that counted.', 'You steer until the thread runs out. Cutting it early loses drag, so you fly further.', 'After it snaps you get one dive: tap, or press Dive. Drag to look around while you glide.', 'Islands on the horizon are real. Reach one and your best plane stays there for good. Land on its mountaintop, under the star, to win that world’s special plane.', 'Birds are worth 20 points. Balloons pop: red is speed, green is lift, blue is a fresh thread, gold is 100 points. These go to your career, not your round score.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`];
 const tiltText = () => (save.tilt ? 'Tilt: on' : 'Tilt: off');
 const tiltLabels = () => { for (const id of ['m-tilt', 'aimtilt']) if ($(id)) $(id).textContent = tiltText(); };
 // Runs straight from the tap, with nothing in between, or iPhones say no.
@@ -568,7 +570,7 @@ function openTilt(msg) { // shows the phone's own movement, so you can see wheth
 function openMenu() {
   modal(el('h2', { textContent: 'How it works' }), el('ul', {}, ...HELP.map(t => el('li', { textContent: t }))),
     el('button', { id: 'm-go', className: 'big', textContent: 'Back to it', onclick: closeModal }),
-    ...(R?.online && !R.party.over ? [el('button', { id: 'm-leave', textContent: 'Leave this game for good', onclick: () => { B.party(`/${R.online.code}/leave`, {}).catch(() => {}); save.round = null; store(); R.party.over = true; closeModal(); openTitle(); } })] : []), el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() }),
+    ...(R?.online && !R.party.over ? [el('button', { id: 'm-leave', textContent: 'Leave this game for good', onclick: () => { B.party(`/${R.online.code}/leave`, {}).catch(() => {}); save.round = null; store(); R.party.over = true; closeModal(); openTitle(); } })] : []), el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() }), ...menuBell(),
     el('div', { className: 'row' }, el('button', { id: 'm-mute', textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })));
 }
 function openParty(game) {
@@ -587,7 +589,7 @@ function openCode() {
 /* ---------- party games ---------- */
 
 const COLOURS = ['#ef3e2c', '#1c86e0', '#ffb400', '#2fae62', '#9a5be0', '#ff6fac'];
-let word = 'HORSE', waiting = 0, sending = null, lastE = 0; // lastE: the newest event this phone has told its player about
+let word = P.WORDS[0], waiting = 0, sending = null, lastE = 0; // lastE: the newest event this phone has told its player about
 const placeName = (i, f) => course.islands[i]?.name || course.far[f]?.name || 'the island';
 const standing = p => { const g = R.party, q = g.players[p]; return g.game === 'horse' ? g.word.slice(0, q.letters) || '–' : g.game === 'closest' ? `${q.score}` : g.game === 'grab' ? `${g.owners.filter(o => o?.p === p).length}` : '♥'.repeat(q.lives) || '–'; };
 const chips = () => el('div', { className: 'chips' }, ...R.party.players.map((q, i) => { const g = R.party, c = el('span', { className: `${q.out ? 'out ' : ''}${(R.online ? P.may(g).includes(i) : P.may(g)[0] === i) ? 'now' : ''}` }, el('i'), q.name, el('b', { textContent: q.out ? 'out' : standing(i) })); c.firstChild.style.background = COLOURS[i]; return c; }));
@@ -636,7 +638,7 @@ async function openWait() {
   const draw = () => {
     const g = R.party, can = P.may(g), mine = can.includes(R.online.you), names = can.map(i => g.players[i].name), lines = told().slice(-4); hud(); partyMarks();
     $('rhead').textContent = g.over ? 'That’s the game!' : mine ? 'Your turn!' : g.players[R.online.you].out ? 'You’re out!' : `${names.length > 1 ? 'Others are' : `${names[0]} is`} up`; $('rtext').textContent = lines.join(' ') || (g.shot || g.game !== 'horse' ? 'Waiting for their throw.' : 'Waiting for them to set a shot.');
-    $('rnews').replaceChildren(chips(), ...(idle > 600 && !mine && !g.over ? [el('button', { id: 'w-drop', textContent: `Carry on without ${names.join(' and ')}`, onclick: async () => { try { takeIn(await B.party(`/${code}/drop`, {})); } catch {} if (ok()) draw(); } })] : [])); $('rnext').hidden = !mine && !g.over; $('rnext').textContent = g.over ? 'See who won' : 'Take your throw';
+    $('rnews').replaceChildren(chips(), ...(!mine && !g.over ? bell('w-bell') : []), ...(idle > 600 && !mine && !g.over ? [el('button', { id: 'w-drop', textContent: `Carry on without ${names.join(' and ')}`, onclick: async () => { try { takeIn(await B.party(`/${code}/drop`, {})); } catch {} if (ok()) draw(); } })] : [])); $('rnext').hidden = !mine && !g.over; $('rnext').textContent = g.over ? 'See who won' : 'Take your throw';
     return mine || g.over;
   };
   if (sending) { $('rhead').textContent = 'Sending…'; $('rtext').textContent = ''; $('rnews').replaceChildren(); $('rnext').hidden = true; const v = await sending; if (!ok()) return; if (!v) { $('rhead').textContent = 'No connection'; $('rtext').textContent = 'Your throw hasn’t been sent. Check your signal, then try again.'; $('rnext').hidden = false; $('rnext').textContent = 'Try again'; sending = null; R.online.seq = -1; return void refresh(code); } sending = null; R.online.seq = -1; takeIn(v); }
@@ -655,9 +657,32 @@ async function resumeParty() {
   const q = save.round; setCourse(q.party); clearWrecks(); R = { ...q, players: q.players.map(p => ({ ...p })) }; turn = clamp(q.turn, 0, R.players.length - 1); sending = null; lastE = q.party.e;
   if (R.online) { openWait(); await refresh(R.online.code); if (R?.online && screen === 'wait') openWait(); } else partyGo();
 }
+/* Turn alerts */
+// A button that offers them, or nothing when they're on or can't be had.
+function bell(id) {
+  const st = Alerts.state(); if (!['off', 'install'].includes(st)) return []; const b = el('button', { id, className: 'bell', textContent: 'Tell me when it’s my turn', onclick: async () => {
+    if (st === 'install') return openInstall(); b.disabled = true; b.textContent = 'Asking your phone…';
+    try { b.textContent = (await Alerts.turnOn()) ? 'You’ll get an alert' : 'Alerts are blocked in your phone’s settings'; } catch { b.disabled = false; b.textContent = 'That didn’t work. Try again'; } tellMenu();
+  } }); b.dataset.realtap = 1; return [b];
+}
+const bellText = () => ({ on: 'Turn alerts: on', off: 'Turn alerts: off', blocked: 'Turn alerts: blocked', install: 'Turn alerts: off' })[Alerts.state()];
+const tellMenu = () => { if ($('m-bell')) $('m-bell').textContent = bellText(); };
+function menuBell() {
+  if (Alerts.state() === 'none') return []; const b = el('button', { id: 'm-bell', textContent: bellText(), onclick: async () => {
+    const st = Alerts.state(); if (st === 'install') return openInstall(); if (st === 'blocked') { b.textContent = 'Allow notifications in your phone’s settings'; return; }
+    try { if (st === 'on') await Alerts.turnOff(); else await Alerts.turnOn(); } catch {} tellMenu();
+  } }); b.dataset.realtap = 1; return [b];
+}
+// iPhones only give alerts to games on the Home Screen, and that copy starts empty, so progress goes along by code.
+function openInstall() {
+  const stay = $('modal').dataset.stay, code = KEY_TAG + B.myKey(), copy = el('button', { id: 'in-copy', textContent: 'Copy my player code', onclick: async () => { try { await navigator.clipboard.writeText(code); copy.textContent = 'Copied'; } catch { copy.replaceWith(el('textarea', { readOnly: true, value: code })); } } }); if (stay) waiting++;
+  modal(el('h2', { textContent: 'Get turn alerts' }), el('p', { textContent: 'iPhones only allow alerts from games on your Home Screen. It takes a minute, once.' }), copy, el('ol', { className: 'steps' }, el('li', { textContent: 'Copy your player code with the button above, so your progress comes along.' }), el('li', { textContent: 'In Safari, tap Share, then Add to Home Screen.' }), el('li', { textContent: 'Open the game from its new icon and paste your code.' }), el('li', { textContent: 'Turn on alerts in the menu, or when you’re waiting for a turn.' })), el('button', { id: 'in-ok', className: 'big', textContent: 'Got it', onclick: closeModal }));
+}
 /* Choosing, inviting and joining */
+// Goes to one of my online games, from an alert or the list.
+async function openMine(code) { try { const v = await B.party('/' + code); if (v.you < 0) return joinParty(code); closeModal(); if (v.game) startParty(v.game, { code, you: v.you, seq: v.seq }); else openLobby(v); } catch (e) { oops(e); } }
 function openGame(k) {
-  const G1 = P.GAMES[k], words = el('div', { className: 'period' }), draw = () => words.replaceChildren(...P.WORDS.map(w => { const e = el('button', { id: 'w-' + w, textContent: w === 'PIG' ? 'PIG (quick)' : w, onclick: () => { word = w; A.sfx.tick(); draw(); } }); e.setAttribute('aria-selected', w === word); return e; })); draw();
+  const G1 = P.GAMES[k], words = el('div', { className: 'period' }), draw = () => words.replaceChildren(...P.WORDS.map(w => { const e = el('button', { id: 'w-' + w, textContent: w === P.WORDS[1] ? `${w} (quick)` : w, onclick: () => { word = w; A.sfx.tick(); draw(); } }); e.setAttribute('aria-selected', w === word); return e; })); draw();
   modal(el('h2', { textContent: G1.name }), el('ul', {}, ...G1.rules.map(t => el('li', { textContent: t }))), ...(k === 'horse' ? [words] : []),
     ...(B.onSite ? [el('button', { id: 'g-online', className: 'big', textContent: 'Play on separate phones', onclick: () => askName(n => { closeModal(); openWorlds(at => host(k, n, at)); }) })] : []), el('button', { id: 'g-pass', className: B.onSite ? '' : 'big', textContent: 'Pass one phone around', onclick: () => openParty(k) }), ...(B.onSite ? [] : [el('p', { className: 'small', textContent: 'To play on separate phones, use the website version.' })]), el('button', { id: 'g-no', textContent: 'Back', onclick: openFriends }));
 }
@@ -674,7 +699,7 @@ async function openLobby(v) {
   const inv = el('button', { id: 'lb-share', className: boss ? 'big' : '', textContent: 'Invite friends', onclick: async () => { if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(text); inv.textContent = 'Link copied. Send it to them'; } catch { note.textContent = link; } } });
   const draw = () => { list.replaceChildren(...v.lobby.names.map((n, i) => { const li = el('li', { className: i === v.you ? 'best' : '' }, el('i'), el('span', { textContent: n }), el('b', { textContent: i ? '' : 'host' })); li.firstChild.style.background = COLOURS[i]; return li; })); go.hidden = !boss || v.lobby.names.length < 2; note.textContent = boss ? (go.hidden ? 'Waiting for someone to join…' : 'Start when everyone’s here.') : `Waiting for ${v.lobby.names[0]} to start…`; };
   const begin1 = w => { closeModal(); startParty(w.game, { code, you: w.you, seq: w.seq }); }; go.onclick = async () => { go.disabled = true; try { const w = await B.party(`/${code}/start`, {}); if (run === waiting) begin1(w); } catch (e) { go.disabled = false; note.textContent = TROUBLE[e?.code] || 'Couldn’t start just now. Try again.'; } };
-  modal(el('h2', { textContent: P.GAMES[L0.game].name }), el('p', { textContent: `${L0.game === 'horse' ? `Playing to ${L0.word}. ` : ''}${S.WORLDS[L0.world].name}.` }), el('p', { className: 'bigcode', id: 'lb-code', textContent: code }), list, inv, go, note, el('button', { id: 'lb-no', textContent: 'Leave', onclick: () => { waiting++; B.party(`/${code}/leave`, {}).catch(() => {}); closeModal(); } })); $('modal').dataset.stay = 1; draw();
+  modal(el('h2', { textContent: P.GAMES[L0.game].name }), el('p', { textContent: `${L0.game === 'horse' ? `Playing to ${L0.word}. ` : ''}${S.WORLDS[L0.world].name}.` }), el('p', { className: 'bigcode', id: 'lb-code', textContent: code }), list, inv, go, note, ...bell('lb-bell'), el('button', { id: 'lb-no', textContent: 'Leave', onclick: () => { waiting++; B.party(`/${code}/leave`, {}).catch(() => {}); closeModal(); } })); $('modal').dataset.stay = 1; draw();
   while (run === waiting && !$('modal').hidden) { await new Promise(q => setTimeout(q, 2000)); if (run !== waiting || $('modal').hidden) return; if (document.hidden) continue; try { const w = await B.party('/' + code); if (run !== waiting) return; if (w.game) return begin1(w); v = w; draw(); } catch (e) { if (e?.code === 'gone' && run === waiting) return oops(e); } }
 }
 
@@ -902,3 +927,8 @@ if (!invite && !seatCode && (go === 'today' || go === 'haul')) {
   history.replaceState(null, '', location.pathname);
   modal(el('h2', { textContent: go === 'haul' ? 'Long Haul' : 'Today’s challenge' }), el('p', { textContent: go === 'haul' ? 'One long map, the same for everyone. How far can you fly?' : `${dailyText(daily())} in ${S.WORLDS[daily().world].name}. The same for everyone.` }), el('button', { id: 'i-go', className: 'big', textContent: 'Take the challenge', onclick: () => { closeModal(); (go === 'haul' ? startHaul : startDaily)(); } }), el('button', { id: 'i-no', textContent: 'Just look around', onclick: closeModal }));
 }
+// Turn alerts: keep this phone signed up, and go to the right game when one is tapped.
+B.connect && Alerts.again().then(tellMenu); const tapped = SITE && /^[A-Za-z]{5}$/.exec(new URLSearchParams(location.search).get('play') || '')?.[0].toUpperCase(); if (tapped) { history.replaceState(null, '', location.pathname); openMine(tapped); }
+navigator.serviceWorker?.addEventListener('message', e => { const c = String(e.data?.play || ''); if (/^[A-Z]{5}$/.test(c) && !(R?.online?.code === c && screen !== 'title')) { stopWaiting(); openMine(c); } });
+// A fresh Home Screen copy on an iPhone starts empty: offer to bring the player over.
+if (SITE && Alerts.onApple && Alerts.installed() && !save.thrown && !save.greeted) { save.greeted = 1; store(); modal(el('h2', { textContent: 'Played before?' }), el('p', { textContent: 'This copy starts fresh. If you copied your player code in Safari, bring your progress over now.' }), el('button', { id: 'gr-yes', className: 'big', textContent: 'Paste my code', onclick: openMove }), el('button', { id: 'gr-no', textContent: 'I’m new here', onclick: closeModal })); }

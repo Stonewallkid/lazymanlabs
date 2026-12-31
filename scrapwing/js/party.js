@@ -1,14 +1,14 @@
 // Party games: the rules, and nothing else. The phone and the scores service both run this file,
 // so a game played across several phones always agrees with itself. It must not import anything.
 
-export const FEET = 3.28084, NEAR = 15 / FEET; // how close a HORSE match has to land, in metres
+export const FEET = 3.28084, NEAR = 15 / FEET; // how close a GLIDE match has to land, in metres
 export const GAMES = {
-  horse: { name: 'HORSE', blurb: 'Match the shot or get a letter.', rules: ['One player sets a shot, with any glider. It has to land dry.', 'If it’s in the rings, everyone else has to hit that ring or better. Outside the rings, they have to land within 15 ft of it. On a far island, landing anywhere on it counts.', 'Everyone gets the same glider and wind, and can see the path it flew.', 'Miss and you get a letter. Spell the word and you’re out.', 'The setter keeps going until they miss, but can’t use the same island twice.'] },
+  horse: { name: 'GLIDE', blurb: 'Match the shot or get a letter.', rules: ['One player sets a shot, with any glider. It has to land dry.', 'If it’s in the rings, everyone else has to hit that ring or better. Outside the rings, they have to land within 15 ft of it. On a far island, landing anywhere on it counts.', 'Everyone gets the same glider and wind, and can see the path it flew.', 'Miss and you get a letter. Spell the word and you’re out.', 'The setter keeps going until they miss, but can’t use the same island twice.'] },
   closest: { name: 'Closest', blurb: 'One target. Nearest gets the point.', rules: ['Every round picks a target and a glider, the same for everyone.', 'You get one throw each. Closest to the middle wins the point, even if you’re in the water.', 'First to three points wins.'] },
   grab: { name: 'Island Grab', blurb: 'Claim islands. Steal them back.', rules: ['Land on an island to claim it.', 'Hit a better ring to steal it from someone else.', 'After five throws each, most islands wins.'] },
   knockout: { name: 'Knockout', blurb: 'Shortest flight loses a life.', rules: ['Everyone flies the same glider as far as they can.', 'The shortest flight each round loses a life.', 'Last one flying wins.'] },
 };
-export const WORDS = ['HORSE', 'PIG'], MOST_PLAYERS = 6, GRAB_ROUNDS = 5, TO_WIN = 3;
+export const WORDS = ['GLIDE', 'FLY'], MOST_PLAYERS = 6, GRAB_ROUNDS = 5, TO_WIN = 3;
 const KITS = [['gum', 'balsa', 'foil'], ['cardboard', 'balsa', 'balsa'], ['bubble', 'feather', 'balsa'], ['foil', 'balsa', 'rubber'], ['gum', 'feather', 'feather'], ['balsa', 'leaf', 'balsa'], ['cardboard', 'bubble', 'feather'], ['toast', 'balsa', 'foil']];
 const FAR_KITS = [['foil', 'feather', 'can'], ['can', 'balloon', 'can'], ['foil', 'silk', 'rubber'], ['carbon', 'balsa', 'can'], ['rubber', 'paper', 'can'], ['balsa', 'leaf', 'can']];
 
@@ -21,7 +21,7 @@ export const targetOf = g => (g.game === 'closest' ? ((g.seed >>> 3) + g.n * 5) 
 export const stamp = g => `${g.n}${g.shot ? 'b' : 'a'}`; // which throw this is, so one sent twice only counts once
 
 export function newGame({ game, word, names, seed, world }) {
-  const g = { game, word: WORDS.includes(word) ? word : 'HORSE', seed, world, n: 0, e: 0, events: [], over: false, winners: [], queue: [], thrown: {}, shot: null, lead: null, setter: 0, used: [], owners: Array(6).fill(null), players: names.map(name => ({ name, out: false, letters: 0, score: 0, lives: names.length > 2 ? 2 : 3 })) };
+  const g = { game, word: WORDS.includes(word) ? word : WORDS[0], seed, world, n: 0, e: 0, events: [], over: false, winners: [], queue: [], thrown: {}, shot: null, lead: null, setter: 0, used: [], owners: Array(6).fill(null), players: names.map(name => ({ name, out: false, letters: 0, score: 0, lives: names.length > 2 ? 2 : 3 })) };
   startRound(g); return g;
 }
 const note = (g, k, p, more) => { g.events.push({ id: ++g.e, k, p, ...more }); if (g.events.length > 12) g.events.shift(); };
@@ -73,7 +73,7 @@ function carryOn(g) {
 }
 export function throwOne(g, p, t) { if (!may(g).includes(p)) return false; g.queue = g.queue.filter(q => q !== p); PLAY[g.game](g, p, t); return carryOn(g); }
 export function quit(g, p) { // someone leaves, or is dropped for being away too long
-  const P = g.players[p]; if (g.over || !P || P.out) return false; P.out = true; const setting = g.game === 'horse' && !g.shot && g.setter === p; g.queue = g.queue.filter(q => q !== p); delete g.thrown[p]; if (g.lead?.p === p) g.lead = null; g.owners = g.owners.map(o => (o?.p === p ? null : o)); note(g, 'quit', p);
+  const P = g.players[p]; if (g.over || !P || P.out) return false; P.out = P.left = true; const setting = g.game === 'horse' && !g.shot && g.setter === p; g.queue = g.queue.filter(q => q !== p); delete g.thrown[p]; if (g.lead?.p === p) g.lead = null; g.owners = g.owners.map(o => (o?.p === p ? null : o)); note(g, 'quit', p);
   if (setting && alive(g).length > 1) { pass(g); return true; } return carryOn(g);
 }
 
@@ -95,7 +95,7 @@ export function tell(g, e, place) {
     case 'set': return e.f >= 0 ? `${N} reached ${at()}${e.peak ? ', right on the mountaintop' : ''}.` : e.ring >= 25 ? `${N} hit the ${RINGS[e.ring]} on ${at()}.` : `${N} landed on ${at()}, outside the rings.`;
     case 'nope': return e.why === 'used' ? `${N} already used ${at()}, so that’s a miss.` : `${N} didn’t land a shot.`;
     case 'match': return `${N} matched it${e.ft === null ? '' : `, ${e.ft} ft away`}.`;
-    case 'letter': return `${N} missed${e.ft === null ? '' : `, ${e.ft.toLocaleString()} ft away,`} and gets ${'PG'.includes(e.letter) ? 'a' : 'an'} ${e.letter}.`;
+    case 'letter': return `${N} missed${e.ft === null ? '' : `, ${e.ft.toLocaleString()} ft away,`} and gets ${'GDYP'.includes(e.letter) ? 'a' : 'an'} ${e.letter}.`;
     case 'near': return `${N} landed ${e.ft.toLocaleString()} ft from the middle.`;
     case 'point': return `${N} was closest and gets the point.`;
     case 'flew': return `${N} flew ${e.m.toLocaleString()} m.`;
@@ -106,4 +106,10 @@ export function tell(g, e, place) {
     case 'out': return `${N} is out!`; case 'quit': return `${N} left the game.`; case 'win': return g.winners.length > 1 ? 'It’s a tie!' : `${N} wins!`;
   }
   return '';
+}
+// What a turn alert says to player p.
+export function nudge(g, p) {
+  const name = GAMES[g.game].name, P = g.players[p]; if (g.over) return { title: g.winners.includes(p) ? (g.winners.length > 1 ? 'It’s a tie!' : 'You win!') : `${g.players[g.winners[0]]?.name ?? 'Nobody'} wins!`, body: `That’s the end of your ${name} game.` };
+  const body = g.game === 'horse' ? (g.shot ? `${g.players[g.shot.by].name} set a shot. Match it or get a letter.` : 'It’s your turn to set the shot.') : g.game === 'closest' ? `Round ${g.n + 1}. ${g.lead ? `${g.players[g.lead.p].name} leads with ${Math.round(g.lead.to * FEET)} ft.` : 'Closest to the target wins the point.'}` : g.game === 'grab' ? `Throw ${g.n + 1} of ${GRAB_ROUNDS}. Go and grab an island.` : `Shortest flight loses a life. You have ${P.lives}.`;
+  return { title: `Your turn in ${name}`, body };
 }

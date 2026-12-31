@@ -88,6 +88,8 @@ export function writeProgress(p) { if (!db || state !== 'on') return; if (API) r
 // Party games on several phones: create, join, start, throw, leave. Only on the website and apps.
 export const party = (path = '', body) => { if (!key) phoneKey(); return ask('/party' + path, body ? 'POST' : 'GET', body); };
 
+export const alerts = (method, body) => { if (!key) phoneKey(); return ask('/push', method, body); };
+
 // Clearing your name takes your row off the boards.
 export function remove() { if (!db || state !== 'on') return; sent = ''; if (API) return (chain = chain.then(() => ask('/me', 'DELETE')).catch(() => {})); chain = chain.then(() => db.doc('scores/' + id).delete()).catch(() => {}); return chain; }
 
