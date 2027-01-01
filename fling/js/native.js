@@ -22,6 +22,8 @@ export function onBack(go) { if (platform === 'android') N.App.addListener('back
 // Turn alerts in the app. The phone hands us its own address for messages; the scores service does the sending.
 const M = platform === 'android' && N.PushNotifications;
 export const push = M ? {
+  // Apps numbered below this were built without Firebase's file: asking them for an address would crash them.
+  from: 3, async able() { return Number((await N.App.getInfo()).build) >= this.from; },
   ready: false, perm: 'prompt', on: () => localStorage.getItem('scrapwing.alerts') === '1', choose: y => localStorage.setItem('scrapwing.alerts', y ? '1' : '0'),
   async look() { this.perm = (await M.checkPermissions()).receive; return this.perm; },
   async ask() { this.perm = (await M.requestPermissions()).receive; return this.perm === 'granted'; },
