@@ -471,17 +471,21 @@ export function makeHaul() {
 /* ---------- a first lesson on today's map ---------- */
 
 export const FIRST = { nose: 'cardboard', wings: 'balsa', tail: 'balsa' };
-// The widest stretch of open water to throw a first flight over, with nothing to aim at.
+// Which way to face for a first flight with nothing to aim at: the heading where the most clumsy swerving comes to no harm.
+const SWERVES = [() => 0, t => Math.sin(t * 1.6), t => -Math.sin(t * 1.6), t => (t < 2 ? 0.8 : -0.5), t => (t < 2 ? -0.8 : 0.5), t => Math.sin(t * 0.9) * 0.7, t => -Math.sin(t * 0.9) * 0.7];
 export function openWater(c) {
-  let best = 0, room = -1; for (let a = -0.6; a <= 0.6; a += 0.02) { const gap = Math.min(24, ...c.islands.filter(I => I.d < 360).map(I => Math.abs(Math.sin(a - I.a)) * I.d - I.T.R * 0.8)); const r = gap - Math.abs(a) * 4; if (r > room) { room = r; best = a; } } return best;
+  let best = 0, most = -1; for (let k = 0; k < 31; k++) { const a = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.055; let fine = 0; // straight ahead first, then further and further round
+    for (const w of SWERVES) { const s = roomToPlay(launch(FIRST, c, 0, a, 1, 20)); while (s.onThread && s.phase === 'fly') step(s, { x: clamp(w(s.age), -1, 1), y: 0 }, 1 / 40); const snap = s.age; while (s.phase === 'fly' && s.age < snap + 1.3) step(s, { x: 0, y: 0 }, 1 / 40); if (s.phase === 'fly') fine++; }
+    if (fine > most) { most = fine; best = a; } if (fine === SWERVES.length) break;
+  } return best;
 }
 // A friendly island to land a first dive on: still, and with rings you can see. Plain ones first, then whatever is closest.
-const PLAIN_FIRST = ['sandbar', 'bowl', 'volcano', 'mesa', 'gap', 'lighthouse', 'arch', 'needle', 'mill'];
-export const easyTarget = c => c.islands.filter(I => !I.T.moving).sort((p, q) => PLAIN_FIRST.indexOf(p.type) - PLAIN_FIRST.indexOf(q.type) || p.d - q.d)[0];
+const PLAIN_FIRST = ['bowl', 'sandbar', 'volcano', 'mesa', 'lighthouse', 'arch', 'gap', 'needle', 'mill'];
+export const easyTarget = c => c.islands.filter(I => !I.T.moving).sort((p, q) => (p.d < 145) - (q.d < 145) /* too close leaves no time to steer */ || PLAIN_FIRST.indexOf(p.type) - PLAIN_FIRST.indexOf(q.type) || p.d - q.d)[0];
 // The lesson's quiet help: the glider lines itself up, keeps its height until the dive, and its line snaps with room to spare.
-export function help(s, I) { s.aid = I; s.aidY = Math.max(0, I.T.h(0, 0, 0)) + 17; s.threadLeft = s.threadMax = Math.min(s.p.thread, Math.max(55, I.d * 0.55)); return s; }
+export function help(s, I) { s.aid = I; s.aidY = Math.max(0, I.T.h(0, 0, 0)) + 17; s.threadLeft = s.threadMax = Math.min(s.p.thread, Math.max(85, I.d * 0.62)); return s; }
 // The very first flight: real speed, a longer line so there's time to play with the steering, and it won't sink early.
-export function roomToPlay(s) { s.aidY = 27; s.calm = true; s.threadLeft = s.threadMax = 275; return s; }
+export function roomToPlay(s) { s.aidY = 26; s.calm = true; s.threadLeft = s.threadMax = 275; return s; }
 // What a dive right now would score on that island.
 export function divePoints(s, I) { const g = { ...s, hits: { ...s.hits }, events: [], result: null }; dive(g); for (let k = 0; k < 420 && g.phase !== 'rest'; k++) step(g, { x: 0, y: 0 }, 1 / 60); return g.result?.island === I.i ? g.result.points : 0; }
 
@@ -606,7 +610,8 @@ function fly(s, input, dt) {
   let cl, bankT = 0, bankRate = 2.6 * p.turn;
   if (s.onThread) {
     bankT = clamp(input.x, -1, 1) * 0.95;
-    const want = clamp(input.y, -1, 1);
+    // In a first lesson someone else's hand is lightly on the stick: a little up when it gets low. It goes through the same physics as the player's own.
+    const want = clamp(input.y + (s.aidY ? clamp((s.aidY - s.y) * 0.07, 0, 0.5) * (s.aid ? 1 : clamp((s.age - 1) / 1.5, 0, 1)) : 0), -1, 1);
     const target = p.trimGamma + (want > 0 ? want * 0.62 : want * 0.8);
     cl = (g * cg + s.v * 3 * p.turn * (target - s.gamma)) / (s.v * s.v * Math.max(0.45, Math.cos(s.bank)));
   } else if (s.diving) {
@@ -631,9 +636,9 @@ function fly(s, input, dt) {
   s.gamma = clamp(s.gamma + ((L * Math.cos(s.bank) - g * cg) / s.v) * dt, -1.4, 1.25);
   s.yaw += ((L * Math.sin(s.bank)) / (s.v * Math.max(0.3, cg))) * dt;
 
-  if (s.aidY && !s.diving && s.age > 0.9 && (s.aid || s.onThread)) { s.v = Math.max(s.v, 20); s.gamma += (clamp((s.aidY - s.y) * 0.05 + input.y * (s.aid ? 0.12 : 0.4), -0.35, 0.45) - s.gamma) * Math.min(1, dt * 9); }
+  if (s.aid && !s.onThread && !s.diving) { s.v = Math.max(s.v, 20); s.gamma += (clamp((s.aidY - s.y) * 0.05, -0.35, 0.45) - s.gamma) * Math.min(1, dt * 9); } // once nobody is steering, it holds its height until the dive
   if (s.aid && s.age > 0.8) { // in a first lesson, the island helps you stay lined up
-    const I = s.aid; if (Math.hypot(I.x - s.x, I.z - s.z) > 8 && (I.x - s.x) * Math.sin(s.yaw) - (I.z - s.z) * Math.cos(s.yaw) > 0) { const e = Math.atan2(I.x - s.x, s.z - I.z) - s.yaw; s.yaw += clamp(Math.atan2(Math.sin(e), Math.cos(e)), -0.5, 0.5) * Math.min(1, dt * (s.onThread ? 0.9 : 2.6)); }
+    const I = s.aid; if (Math.hypot(I.x - s.x, I.z - s.z) > 8 && (I.x - s.x) * Math.sin(s.yaw) - (I.z - s.z) * Math.cos(s.yaw) > 0) { const e = Math.atan2(I.x - s.x, s.z - I.z) - s.yaw; s.yaw += clamp(Math.atan2(Math.sin(e), Math.cos(e)), -0.5, 0.5) * Math.min(1, dt * (s.onThread ? 0.8 * (1 - Math.min(1, Math.abs(input.x) * 2)) : 2.6)); }
   }
   const near = 0.45 + 0.55 * clamp(s.y / 22, 0, 1);
   let up = 0;
