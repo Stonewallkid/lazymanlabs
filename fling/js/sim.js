@@ -26,19 +26,19 @@ export const MATERIALS = {
     name: 'Paper',
     nose: { launch: 0.95, drift: 0.12, keep: 0.4, mu: 0.95, land: 'Crumples to a stop', adj: 'Crinkly' },
     wings: { vT: 17, LD: 10.5, drift: 0.95, thermal: 1.5, note: 'Floats. Wind and warm air shove it around.', noun: 'Moth' },
-    tail: { thread: 128, turn: 1.0, stab: 0.65, note: 'A decent length of thread, a slight wobble after.', adj: 'Fluttery' },
+    tail: { thread: 128, turn: 1.0, stab: 0.65, note: 'A decent length of line, a slight wobble after.', adj: 'Fluttery' },
   },
   balsa: {
     name: 'Balsa',
     nose: { launch: 1.0, drift: 0, keep: 0.55, mu: 0.75, land: 'Slides a little', adj: 'Honest' },
     wings: { vT: 21, LD: 10.5, drift: 0.65, thermal: 1.0, note: 'The all-rounder. Goes where you point it.', noun: 'Finch' },
-    tail: { thread: 130, turn: 1.0, stab: 1.1, note: 'Flies true once the thread snaps.', adj: 'Steady' },
+    tail: { thread: 130, turn: 1.0, stab: 1.1, note: 'Flies true once the line snaps.', adj: 'Steady' },
   },
   foil: {
     name: 'Foil',
     nose: { launch: 1.05, drift: -0.08, keep: 0.72, mu: 0.42, land: 'Skids a long way', adj: 'Shiny' },
     wings: { vT: 27, LD: 10, drift: 0.3, thermal: 0.55, note: 'Fast. Slices straight through wind.', noun: 'Dart' },
-    tail: { thread: 108, turn: 1.4, stab: 0.85, note: 'Sharpest turns, short thread.', adj: 'Twitchy' },
+    tail: { thread: 108, turn: 1.4, stab: 0.85, note: 'Sharpest turns, short line.', adj: 'Twitchy' },
   },
   rubber: {
     name: 'Rubber',
@@ -50,19 +50,19 @@ export const MATERIALS = {
     name: 'Gum',
     nose: { launch: 0.98, drift: -0.02, keep: 0, mu: 9, stick: true, land: 'Sticks where it hits', adj: 'Sticky' },
     wings: { vT: 19, LD: 5, drift: 0.55, thermal: 0.7, note: 'Comes down steeply. Good for close, awkward spots.', noun: 'Pelican' },
-    tail: { thread: 98, turn: 0.8, stab: 2, note: 'Shortest thread, but rock steady after it snaps.', adj: 'Chewy' },
+    tail: { thread: 98, turn: 0.8, stab: 2, note: 'Shortest line, but rock steady after it snaps.', adj: 'Chewy' },
   },
   feather: {
     name: 'Feather',
     nose: { launch: 0.93, drift: 0.08, keep: 0.25, mu: 1.2, soft: true, land: 'Dives gently, settles softly', adj: 'Gentle' },
     wings: { vT: 18.5, LD: 12.5, drift: 0.8, thermal: 1.2, note: 'Longest glide of the lot.', noun: 'Owl' },
-    tail: { thread: 172, turn: 0.9, stab: 0.8, note: 'Longest thread, so you steer for longer.', adj: 'Graceful' },
+    tail: { thread: 172, turn: 0.9, stab: 0.8, note: 'Longest line, so you steer for longer.', adj: 'Graceful' },
   },
   bubble: {
     name: 'Bubble wrap', short: 'Bubbles',
     nose: { launch: 0.96, drift: 0.05, keep: 0.3, mu: 1.1, bounce: 0.3, max: 1, noskip: true, land: 'One soft bounce, then stops dead', adj: 'Poppy' },
     wings: { vT: 18, LD: 8.2, drift: 0.75, thermal: 1.1, note: 'Slow and gentle, so there’s more time to think.', noun: 'Jellyfish' },
-    tail: { thread: 142, turn: 0.95, stab: 1.5, note: 'Good thread, and very calm after the snap.', adj: 'Comfy' },
+    tail: { thread: 142, turn: 0.95, stab: 1.5, note: 'Good line, and very calm after the snap.', adj: 'Comfy' },
   },
   can: {
     name: 'Soda can',
@@ -74,7 +74,7 @@ export const MATERIALS = {
     name: 'Balloon',
     nose: { launch: 0.92, drift: 0.16, keep: 0.76, mu: 1.2, bounce: 0.66, land: 'Bounces highest, and skips on water', adj: 'Squeaky' },
     wings: { vT: 14.5, LD: 11.5, drift: 1.05, thermal: 1.9, note: 'Nearly floats. Warm air takes it for a ride.', noun: 'Whale' },
-    tail: { thread: 150, turn: 0.85, stab: 0.55, puff: 0.42, note: 'Puffs upward when the thread snaps.', adj: 'Puffy' },
+    tail: { thread: 150, turn: 0.85, stab: 0.55, puff: 0.42, note: 'Puffs upward when the line snaps.', adj: 'Puffy' },
   },
   leaf: {
     name: 'Banana leaf', short: 'Leaf',
@@ -92,7 +92,7 @@ export const MATERIALS = {
     name: 'Kite silk', short: 'Silk',
     nose: { launch: 0.94, drift: 0.1, keep: 0.2, mu: 1.3, soft: true, land: 'Drifts down and settles', adj: 'Silky' },
     wings: { vT: 16, LD: 12, drift: 0.95, thermal: 1.7, note: 'Slow, floaty, and climbs on any warm air.', noun: 'Stingray' },
-    tail: { thread: 190, turn: 0.8, stab: 0.65, note: 'The longest thread there is. Slow to turn.', adj: 'Billowy' },
+    tail: { thread: 190, turn: 0.8, stab: 0.65, note: 'The longest line there is. Slow to turn.', adj: 'Billowy' },
   },
   jelly: {
     name: 'Jelly', short: 'Jelly',
@@ -116,9 +116,9 @@ Object.assign(MATERIALS, {
   comet: special('Ice Comet', 'Comet', 1, 'comet', 'The fastest thing in the sky. Wind can’t touch it.', { launch: 1.2, keep: 0.6, mu: 0.8 }, { vT: 34, LD: 12.5, drift: 0.15, thermal: 0.4 }, { thread: 160, turn: 1.4, stab: 1.6 }),
   phoenix: special('Phoenix', 'Phoenix', 2, 'phoenix', 'Hits the water, bursts into flame, and flies again. Once.', { launch: 1.05, keep: 0.4, mu: 0.95 }, { vT: 21, LD: 11, drift: 0.55, thermal: 1.4 }, { thread: 145, turn: 1.15, stab: 1.1 }),
   cloudnine: special('Cloud Nine', 'Cloud 9', 3, 'cloudnine', 'Glides further than anything else.', { launch: 1.08, keep: 0.25, mu: 1.2, soft: true }, { vT: 20, LD: 25, drift: 0.5, thermal: 1.6 }, { thread: 160, turn: 0.95, stab: 1.3 }),
-  carpet: special('Magic Carpet', 'Carpet', 4, 'carpet', 'You can still steer gently after the thread snaps.', { launch: 1.0, keep: 0.35, mu: 1.1 }, { vT: 20, LD: 12, drift: 0.5, thermal: 1.2 }, { thread: 140, turn: 1.1, stab: 1.4 }),
-  broom: special('Witch’s Broom', 'Broom', 5, 'broom', 'An enormous thread and the sharpest turns there are.', { launch: 1.05, keep: 0.4, mu: 0.9 }, { vT: 24, LD: 9.5, drift: 0.4, thermal: 0.8 }, { thread: 330, turn: 1.8, stab: 1.2 }),
-  laser: special('Laser Jet', 'Laser', 6, 'laser', 'A long rocket burn the moment the thread snaps.', { launch: 1.1, keep: 0.5, mu: 0.8 }, { vT: 28, LD: 10.5, drift: 0.25, thermal: 0.5 }, { thread: 120, turn: 1.4, stab: 1.5, fizz: 2.5 }),
+  carpet: special('Magic Carpet', 'Carpet', 4, 'carpet', 'You can still steer gently after the line snaps.', { launch: 1.0, keep: 0.35, mu: 1.1 }, { vT: 20, LD: 12, drift: 0.5, thermal: 1.2 }, { thread: 140, turn: 1.1, stab: 1.4 }),
+  broom: special('Witch’s Broom', 'Broom', 5, 'broom', 'An enormous line and the sharpest turns there are.', { launch: 1.05, keep: 0.4, mu: 0.9 }, { vT: 24, LD: 9.5, drift: 0.4, thermal: 0.8 }, { thread: 330, turn: 1.8, stab: 1.2 }),
+  laser: special('Laser Jet', 'Laser', 6, 'laser', 'A long rocket burn the moment the line snaps.', { launch: 1.1, keep: 0.5, mu: 0.8 }, { vT: 28, LD: 10.5, drift: 0.25, thermal: 0.5 }, { thread: 120, turn: 1.4, stab: 1.5, fizz: 2.5 }),
   saucer: special('Little Saucer', 'Saucer', 7, 'saucer', 'Its dive is a dead straight drop. Stop right over the target.', { launch: 1.0, keep: 0, mu: 9, stick: true }, { vT: 21, LD: 10.5, drift: 0.3, thermal: 0.8 }, { thread: 150, turn: 1.3, stab: 1.8 }),
 });
 export const LEGENDS = Object.keys(MATERIALS).filter(k => 'legend' in MATERIALS[k]);
@@ -148,7 +148,7 @@ export function derive(b) {
 // 0..1 bars for the workshop
 export function stats(b) {
   const p = derive(b), k = (v, a, c) => Math.max(0.06, Math.min(1, (v - a) / (c - a)));
-  return { Glide: k(p.LD, 3.5 * GLIDE, 12.5 * GLIDE), Launch: k(p.launch, 36, 56), Thread: k(p.thread, 60, 172), Windproof: k(1.15 - p.drift, 0, 0.95) };
+  return { Glide: k(p.LD, 3.5 * GLIDE, 12.5 * GLIDE), Launch: k(p.launch, 36, 56), Line: k(p.thread, 60, 172), Windproof: k(1.15 - p.drift, 0, 0.95) };
 }
 
 /* ---------- unlocks ---------- */
@@ -542,12 +542,22 @@ export function targetCentre(I, t) {
 
 /* ---------- flight ---------- */
 
+// Steering school: a very long line, balloons to steer into, and a glider that won't fall out of the sky. Nobody lands here.
+export const SCHOOL_LINE = 400, SCHOOL_BALLOONS = [[4, 68], [-6, 136], [8, 206], [-7, 278], [5, 348]];
+// Hangs the balloons out ahead of wherever the learner has got to, once they're ready for them.
+export function hangBalloons(s) {
+  const c = Math.cos(s.yaw), n = Math.sin(s.yaw); s.course.sky.balloons.forEach((b, i) => { const [x, d] = SCHOOL_BALLOONS[i]; b.x = s.x + x * c + d * n; b.z = s.z + x * n - d * c; b.y = 17.5; }); s.threadLeft = s.threadMax = SCHOOL_LINE;
+}
+export function makeSchool() {
+  const base = makeCourse(1000, 0);
+  return { ...base, key: 'school', islands: [], far: [], thermals: [], winds: Array.from({ length: THROWS }, () => ({ x: 0, z: -0.4, speed: 0.4, angle: 0 })), sky: { birds: [], balloons: SCHOOL_BALLOONS.map(() => ({ x: 0, z: 4000, y: 18, ph: 0, kind: 'star' })) }, school: true };
+}
 export function launch(build, course, throwIndex, yaw, power, time) {
   const p = derive(build), v = p.launch * course.boost * (0.5 + 0.5 * power);
   return {
     p, course, turn: throwIndex, g: G * course.grav, wind: course.winds[throwIndex], t: time, age: 0, phase: 'fly',
     x: SLING.x, y: SLING.y, z: SLING.z, v, gamma: LAUNCH_PITCH, yaw, bank: 0,
-    vx: 0, vy: 0, vz: 0, threadLeft: p.thread * (course.practice ? SHORT : 1), threadMax: p.thread * (course.practice ? SHORT : 1), hits: {}, birds: 0, pops: 0, bonus: 0, reborn: false, onThread: true, diving: false,
+    vx: 0, vy: 0, vz: 0, threadLeft: (course.school ? SCHOOL_LINE : p.thread * (course.practice ? SHORT : 1)), threadMax: (course.school ? SCHOOL_LINE : p.thread * (course.practice ? SHORT : 1)), hits: {}, birds: 0, pops: 0, bonus: 0, reborn: false, onThread: true, diving: false,
     fizz: 0, skips: 0, bounces: 0, contact: false, events: [], result: null,
   };
 }
@@ -586,8 +596,8 @@ function meet(s) {
   }
   for (let i = 0; i < balloons.length; i++) {
     const b = balloons[i]; if (Math.abs(b.x - s.x) > 8 || Math.abs(b.z - s.z) > 8 || s.hits['p' + i]) continue;
-    const [x, y, z] = balloonAt(b, s.t); if ((x - s.x) ** 2 + ((y - s.y) * 0.85) ** 2 + (z - s.z) ** 2 > 33) continue;
-    s.hits = { ...s.hits, ['p' + i]: 1 }; s.pops++;
+    const [x, y, z] = balloonAt(b, s.t); if ((x - s.x) ** 2 + ((y - s.y) * 0.85) ** 2 + (z - s.z) ** 2 > (s.course.school ? 80 : 33)) continue;
+    s.hits = { ...s.hits, ['p' + i]: 1 }; s.pops++; if (s.course.school) { s.events.push({ type: 'pop', kind: b.kind, i }); continue; }
     if (b.kind === 'boost') s.v += 15;
     else if (b.kind === 'lift') { s.v += 7; s.gamma = Math.max(s.gamma, 0.62); s.diving = false; }
     else if (b.kind === 'thread') { s.threadLeft = s.onThread ? s.threadLeft + NEW_THREAD : NEW_THREAD; s.threadMax = Math.max(s.threadLeft, NEW_THREAD); s.onThread = true; s.diving = false; if (s.course.haul) { s.v += HAUL.push; s.gamma = Math.max(s.gamma, 0.12); } }
@@ -631,6 +641,7 @@ function fly(s, input, dt) {
   s.gamma = clamp(s.gamma + ((L * Math.cos(s.bank) - g * cg) / s.v) * dt, -1.4, 1.25);
   s.yaw += ((L * Math.sin(s.bank)) / (s.v * Math.max(0.3, cg))) * dt;
 
+  if (s.course.school && s.age > 0.9) { s.v = Math.max(s.v, 19); s.gamma += (clamp((18 - s.y) * 0.05 + input.y * 0.3, -0.4, 0.45) - s.gamma) * Math.min(1, dt * 9); } // holds its height by itself
   if (s.course.practice && s.age > 0.8) { // the practice island helps you stay lined up
     const I = s.course.islands[0]; if (I && I.z < s.z - 6) { const e = Math.atan2(I.x - s.x, s.z - I.z) - s.yaw; s.yaw += clamp(Math.atan2(Math.sin(e), Math.cos(e)), -0.5, 0.5) * Math.min(1, dt * (s.onThread ? 0.9 : 2.6)); }
   }
