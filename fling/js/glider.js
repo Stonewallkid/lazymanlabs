@@ -67,6 +67,7 @@ export function getSkins() {
     balsa: std({ map: balsa, roughness: 0.62 }),
     foil: std({ color: '#eef3f7', metalness: 1, roughness: 0.2, normalMap: foilN, normalScale: new THREE.Vector2(0.6, 0.6), envMapIntensity: 2 }),
     rubber: std({ map: rubber, roughness: 0.55 }),
+    dart: new THREE.MeshStandardMaterial({ color: '#d7dee4', metalness: 0.9, roughness: 0.24 }),
     gum: new THREE.MeshPhysicalMaterial({ color: '#ff7fb6', roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.16, normalMap: gumN, normalScale: new THREE.Vector2(0.5, 0.5), emissive: '#ff3f86', emissiveIntensity: 0.22, envMapIntensity: 0.45, side: THREE.DoubleSide }),
     feather: std({ map: feather, roughness: 0.7 }),
     leaf: std({ map: leaf, roughness: 0.55 }), toast: std({ map: toast, roughness: 0.95 }), silk: std({ map: silk, roughness: 0.38 }),
@@ -156,6 +157,9 @@ function buildNose(k) {
   else if (k === 'bubble') m = lump(0.31, 1, 0.95, 1.15, 0.08, 5);
   else if (k === 'balloon') { m = lump(0.36, 1, 1, 1.12, 0, 1); m.position.z = -0.12; const knot = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.14, 12), M); knot.rotation.x = -Math.PI / 2; knot.position.z = 0.32; g.add(knot); }
   else if (k === 'foil') m = lump(0.25, 1, 0.9, 1.35, 0.42, 7);
+  else if (k === 'dart') { // a weighted steel tip in a plastic collar
+    m = new THREE.Mesh(new THREE.LatheGeometry([[0, 0.98], [0.018, 0.94], [0.05, 0.72], [0.075, 0.5], [0.16, 0.34], [0.19, 0.16], [0.17, 0], [0.1, -0.1], [0, -0.12]].map(([x, y]) => new THREE.Vector2(x, y)).reverse(), 28), M); m.rotation.x = -Math.PI / 2;
+    const plastic = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }), collar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.24, 24), plastic('#ef3e2c')), ring = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.035, 10, 28), plastic('#ffd23f')); collar.rotation.x = -Math.PI / 2; collar.position.z = 0.1; ring.position.z = -0.03; g.add(collar, ring); }
   else if (k === 'gum') m = lump(0.29, 1.05, 0.92, 1.15, 0.3, 4);
   else if (k === 'rubber') { m = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.115, 16, 36), M); M.map.repeat.set(1, 1); const hub = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), getSkins().balsa); hub.scale.z = 1.5; g.add(hub); }
   else { m = feathers([0, 1, 2, 3, 4, 5, 6].map(i => ({ rz: (i / 7) * TAU, rx: 0.32, l: 0.62, w: 0.95, z: -0.22 }))); const tip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), getSkins().balsa); tip.position.z = -0.2; tip.scale.z = 1.7; g.add(tip); }

@@ -106,7 +106,13 @@ export const MATERIALS = {
     wings: { vT: 27, LD: 12.2, drift: 0.3, thermal: 0.7, note: 'Fast and long. The serious choice.', noun: 'Falcon' },
     tail: { thread: 145, turn: 1.45, stab: 1.5, note: 'Sharp turns and a dead straight glide.', adj: 'Tuned' },
   },
+  // only ever a nose, and won by hitting red centres rather than by points
+  dart: {
+    name: 'Lawn dart', only: 'nose',
+    nose: { launch: 1.06, drift: -0.1, keep: 0.5, mu: 0.9, stick: true, dart: true, steep: -1.42, glide: 0.86, land: 'Dives straight down and sticks in the ground', adj: 'Pointy' },
+  },
 };
+export const DART_AT = 10; // red centres
 
 // Eight special planes, one per world. They come as a whole, can't be mixed, and are
 // only ever won by landing on a mountaintop out on that world's far islands.
@@ -122,7 +128,7 @@ Object.assign(MATERIALS, {
   saucer: special('Little Saucer', 'Saucer', 7, 'saucer', 'Its dive is a dead straight drop. Stop right over the target.', { launch: 1.0, keep: 0, mu: 9, stick: true }, { vT: 21, LD: 10.5, drift: 0.3, thermal: 0.8 }, { thread: 150, turn: 1.3, stab: 1.8 }),
 });
 export const LEGENDS = Object.keys(MATERIALS).filter(k => 'legend' in MATERIALS[k]);
-export const PLAIN = Object.keys(MATERIALS).filter(k => !('legend' in MATERIALS[k]));
+export const PLAIN = Object.keys(MATERIALS).filter(k => !('legend' in MATERIALS[k]) && !MATERIALS[k].only);
 export const legendOf = w => LEGENDS.find(k => MATERIALS[k].legend === w);
 export const isLegend = b => !!b && 'legend' in (MATERIALS[b.wings] || {});
 
@@ -133,15 +139,15 @@ export function gliderName(b) {
 
 export function derive(b) {
   const n = MATERIALS[b.nose].nose, w = MATERIALS[b.wings].wings, t = MATERIALS[b.tail].tail;
-  const clT = G / (w.vT * w.vT);
+  const clT = G / (w.vT * w.vT), LD = w.LD * GLIDE * (n.glide || 1);
   return {
-    nose: n, vT: w.vT, LD: w.LD * GLIDE, clT, clMax: clT * 2.1,
-    cd0: G / (2 * w.LD * GLIDE * w.vT * w.vT),
-    kInd: G / (2 * w.LD * GLIDE * clT * clT * w.vT * w.vT),
+    nose: n, vT: w.vT, LD, clT, clMax: clT * 2.1,
+    cd0: G / (2 * LD * w.vT * w.vT),
+    kInd: G / (2 * LD * clT * clT * w.vT * w.vT),
     drift: Math.max(0.15, w.drift + n.drift), thermal: w.thermal,
     launch: 44.5 * n.launch * (w.launch || 1),
     thread: t.thread, turn: t.turn, stab: t.stab, kick: t.kick || 0, fizz: t.fizz || 0, puff: t.puff || 0, power: MATERIALS[b.wings].power || '',
-    trimGamma: -Math.atan(1 / (w.LD * GLIDE)),
+    trimGamma: -Math.atan(1 / LD),
   };
 }
 
@@ -172,7 +178,7 @@ const FREE = new Set(['world:0', 'pilot:penguin', 'trail:white', ...STARTERS.map
 export const unlockAt = (kind, id) => (FREE.has(`${kind}:${id}`) ? 0 : (TRACK.find(t => t.key === `${kind}:${id}`)?.at ?? Infinity));
 export const isOpen = (kind, id, points, owned = []) => unlockAt(kind, id) <= points || owned.includes(`${kind}:${id}`);
 export const trackName = t => ({ mat: () => MATERIALS[t.id].name, world: () => WORLDS[t.id].name, pilot: () => PILOTS[t.id], trail: () => `${TRAILS[t.id]} trail` })[t.kind]();
-export const usable = (b, points, owned) => !!b && (SLOTS.every(s => PLAIN.includes(b[s])) || (LEGENDS.includes(b.nose) && b.nose === b.wings && b.wings === b.tail)) && SLOTS.every(s => Object.hasOwn(MATERIALS, b[s]) && isOpen('mat', b[s], points, owned));
+export const usable = (b, points, owned) => !!b && (SLOTS.every(s => PLAIN.includes(b[s]) || MATERIALS[b[s]]?.only === s) || (LEGENDS.includes(b.nose) && b.nose === b.wings && b.wings === b.tail)) && SLOTS.every(s => Object.hasOwn(MATERIALS, b[s]) && isOpen('mat', b[s], points, owned));
 
 /* ---------- small maths ---------- */
 
@@ -611,7 +617,7 @@ function fly(s, input, dt) {
     const target = p.trimGamma + (want > 0 ? want * 0.62 : want * 0.8);
     cl = (g * cg + s.v * 3 * p.turn * (target - s.gamma)) / (s.v * s.v * Math.max(0.45, Math.cos(s.bank)));
   } else if (s.diving) {
-    const steep = p.nose.soft ? -0.95 : -1.2;
+    const steep = p.nose.steep ?? (p.nose.soft ? -0.95 : -1.2);
     cl = (g * cg + s.v * 4.2 * (steep - s.gamma)) / (s.v * s.v);
     cl = Math.max(cl, -p.clT * 3.4);
   } else {
@@ -702,19 +708,20 @@ function touch(s, ox, oy, oz) {
   const ob = obstacle(s);
   if (ob) {
     s.x = ox; s.y = oy; s.z = oz;
-    if (s.p.nose.stick) { s.events.push({ type: 'stick' }); return finish(s, false); }
+    if (s.p.nose.stick && !s.p.nose.dart) { s.events.push({ type: 'stick' }); return finish(s, false); }
     return deflect(s, ob, 0.35, 'bonk');
   }
   const g = ground(s.course, s.x, s.z, s.t), h = g.h;
   if (h <= 0) { if (s.y <= 0) water(s); return; }
   if (s.y > h) return;
-  if (s.p.nose.stick) {
+  if (s.p.nose.stick && !s.p.nose.dart) {
     s.y = Math.max(s.y, Math.min(h, oy)); s.events.push({ type: 'stick' });
     return finish(s, false);
   }
   const n = normalAt(s.course, s.x, s.z, s.t);
   if (n[1] < 0.55) { s.x = ox; s.y = oy; s.z = oz; return deflect(s, n, 0.25, 'bonk'); }
   s.y = h;
+  if (s.p.nose.dart) { s.events.push({ type: 'dart' }); return finish(s, false); } // a wall bounces it off, but the ground doesn't let go
   const vn = s.vx * n[0] + s.vy * n[1] + s.vz * n[2], b = s.p.nose.bounce;
   if (b && -vn > 2.6 && s.bounces < (s.p.nose.max ?? 8)) { s.bounces++; return deflect(s, n, b, 'bounce'); }
   if (s.p.nose.splat && s.bounces) { s.events.push({ type: 'stick' }); return finish(s, false); }

@@ -44,11 +44,11 @@ if (!Array.isArray(save.rec.owned)) save.rec.owned = S.earlierUnlocks(save.rec.c
 if (save.thrown && !save.rec.owned.includes('pilot:frog')) { save.rec.owned.push('pilot:frog'); if (!known.pilot) save.pilot = 'frog'; }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 A.mute(save.mute);
-// A finger or mouse steers the way the slingshot aims: pull left to go right, pull down to climb. Each half can be switched off.
-// Anyone who had turned the first version off gets neither, and anyone who played before this became normal is told once.
-const inverted = () => save.invert !== false, mirrored = () => save.mirror ?? inverted();
-if (!(save.thrown > 0 && mirrored())) save.flipTold = 2;
-function flipNote() { if (save.flipTold >= 2) return ''; save.flipTold = 2; store(); return 'New: steer like the slingshot. Pull left to go right, pull down to climb. You can swap it back in the menu.'; }
+// Steering goes the way you drag. Pilot mode flips up and down, left and right, or both, for people who like it.
+// Both were flipped for everyone for a short while; anyone who played then is told once that it's back.
+const inverted = () => save.invert === true, mirrored = () => save.mirror === true;
+save.backTold ??= save.flipTold !== undefined && save.thrown > 0 && !(inverted() && mirrored()) ? 0 : 1;
+function flipNote() { if (save.backTold) return ''; save.backTold = 1; store(); return 'Steering is back to normal: drag the way you want to go. Liked it flipped? Turn on Pilot mode in the menu.'; }
 
 /* ---------- renderer ---------- */
 
@@ -111,6 +111,8 @@ const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.
 const newDay = () => { const t = today(); if (save.rec.dayId !== t) Object.assign(save.rec, blankDay(), { dayId: t }); };
 const freshSeed = () => 1000 + Math.floor(Math.random() * 1500000);
 const DEFAULT = { nose: 'cardboard', wings: 'balsa', tail: 'balsa' };
+// The lawn dart nose is won by hitting red centres, not by points.
+const winDart = () => save.rec.bulls >= S.DART_AT && !save.rec.owned.includes('mat:dart') && !!save.rec.owned.push('mat:dart'); winDart();
 const career = () => save.rec.career;
 let screen = 'load', course = null, R = null, turn = 0, glider = null, wrecks = [], sim = null, time = 20, slowmo = 0, slot = 'wings', spin = 0.6, spinV = 0;
 let sheet = 0.2, yaw = 0, pull = 0, recoil = 0, input = { x: 0, y: 0 }, keys = {}, camYaw = 0, orbit = 0, shake = 0, fov = 60, lift = 0, liftX = 0, restAt = 0, lastResult = null, lookX = 0, lookY = 0, dragX = 0, dragY = 0, beaten = false, mapRange = 345;
@@ -152,12 +154,12 @@ function parkPlanes() {
   parked.forEach(scrap); parked = [];
   for (const I of course.far) {
     world.peakDone(I.far, !!save.peaks[planeKey(I.far)]); const p = save.planes[planeKey(I.far)]; world.claim(I.far, okPlane(p)); if (!okPlane(p)) continue;
-    const g = makeGlider({ nose: p.b[0], wings: p.b[1], tail: p.b[2] }); mendNormals(g); g.position.set(p.x, Math.max(0.2, S.ground(course, p.x, p.z, time).h + 0.28), p.z); g.rotation.set(0, p.r, 0.1); g.far = I.far; g.frog.visible = false; scene.add(g); parked.push(g);
+    const g = makeGlider({ nose: p.b[0], wings: p.b[1], tail: p.b[2] }); mendNormals(g); g.position.set(p.x, Math.max(0.2, S.ground(course, p.x, p.z, time).h + 0.28), p.z); g.rotation.set(0, p.r, 0.1); if (p.b[0] === 'dart') plant(g, p.x, g.position.y - 0.28, p.z, -p.r); g.far = I.far; g.frog.visible = false; scene.add(g); parked.push(g);
   }
 }
 function leavePlane(k, d) {
   const key = planeKey(k), old = save.planes[key]; if (okPlane(old) && old.d >= d) return false;
-  save.planes[key] = { b: S.SLOTS.map(s => me().build[s]), x: +glider.position.x.toFixed(2), y: +(sim.y + 0.28).toFixed(2), z: +glider.position.z.toFixed(2), r: +glider.rotation.y.toFixed(2), d, at: Date.now() };
+  save.planes[key] = { b: S.SLOTS.map(s => me().build[s]), x: +(sim.p.nose.dart ? sim : glider.position).x.toFixed(2), y: +(sim.y + 0.28).toFixed(2), z: +(sim.p.nose.dart ? sim : glider.position).z.toFixed(2), r: +glider.rotation.y.toFixed(2), d, at: Date.now() };
   const i = parked.findIndex(g => g.far === k); if (i >= 0) scrap(parked.splice(i, 1)[0]); world.claim(k, true); sync(); return true;
 }
 const sync = () => B.writeProgress({ planes: save.planes, levels: save.levels, peaks: save.peaks, badges: save.badges, stats: save.stats, roam: save.roam });
@@ -309,21 +311,23 @@ const SWATCH = {
   carbon: 'linear-gradient(#ff5a2c,#ff5a2c) 0 50%/100% 3px no-repeat,repeating-conic-gradient(#2e343e 0 25%,#0c0e12 0 50%) 0 0/9px 9px',
   cardboard: 'repeating-linear-gradient(90deg,#c4935c 0 5px,#a87843 5px 6.5px)', bubble: 'radial-gradient(circle at 40% 35%,#fff 0 18%,#bfe6f4 42%,#8fcbe2 58%,#d9f3fb 62%) 0 0/12px 12px',
   can: 'linear-gradient(90deg,#0a7d75,#5fe0d2 30%,#12a89a 55%,#0a6b64)', balloon: 'radial-gradient(circle at 34% 28%,#fff 0 8%,#ff7f9f 16%,#ff3d6e 60%,#c81c4a)',
+  dart: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 66 28'%3E%3Cpath fill='%23ef3e2c' d='M4 3l17 7v8L4 25l5-11z'/%3E%3Cpath fill='%23ffd23f' d='M20 8h5v12h-5z'/%3E%3Cpath fill='%23eef3f6' d='M25 7c9-1 14 3 37 7H25z'/%3E%3Cpath fill='%238d9aa4' d='M25 21c9 1 14-3 37-7H25z'/%3E%3C/svg%3E") center/contain no-repeat,#bfe3ec`,
   gum: 'radial-gradient(circle at 32% 28%,#fff 0 7%,#ffa9cd 14%,#ff6fac 62%,#e44f91)', feather: 'repeating-linear-gradient(115deg,#ffffff40 0 2px,transparent 2px 6px),linear-gradient(#5fd0e2,#1a6fc4 70%,#12305e)',
 };
 const legendArt = k => `radial-gradient(circle at 35% 30%,#ffffffcc 0 9%,transparent 24%),linear-gradient(135deg,${LEGEND_ART[k][0]},${LEGEND_ART[k][1]})`;
+const dartNote = () => `Hit ${S.DART_AT} red centres to win the Lawn dart. You have ${save.rec.bulls}.`;
 function openShop() { document.body.classList.toggle('tut', !!tut()); show('shop'); newGlider(); drawShop(); hud(); spin = 0.6; sling.visible = true; }
 function drawShop() {
   const b = me().build; $('gname').textContent = S.gliderName(b);
   $('slots').replaceChildren(...S.SLOTS.map(s => { const e = el('button', { role: 'tab', id: 'slot-' + s, onclick: () => { slot = s; A.sfx.tick(); drawShop(); } }, s[0].toUpperCase() + s.slice(1), el('span', { textContent: S.MATERIALS[b[s]].name })); e.setAttribute('aria-selected', s === slot); return e; }));
-  const keys = [...S.STARTERS, ...S.TRACK.filter(t => t.kind === 'mat').map(t => t.id)], kit = lent(); $('shop').classList.toggle('lent', kit); const les = tut() && LESSONS[tut().lesson]; $('goal').hidden = !les; $('goal').classList.toggle('teach', !!les); $('toaim').textContent = les ? ['Next: the nose', 'Next: the tail', 'Let’s fling it!'][tut().lesson] : 'To the slingshot'; if (les) $('goal').replaceChildren(el('small', { textContent: `${tut().lesson + 1} of 3` }), el('b', { textContent: les[1] }), ` ${les[2]} `, el('button', { id: 'tut-skip', textContent: 'Skip', onclick: skipTutorial }));
+  const keys = [...S.STARTERS, ...(slot === 'nose' ? ['dart'] : []), ...S.TRACK.filter(t => t.kind === 'mat').map(t => t.id)], kit = lent(); $('shop').classList.toggle('lent', kit); const les = tut() && LESSONS[tut().lesson]; $('goal').hidden = !les; $('goal').classList.toggle('teach', !!les); $('toaim').textContent = les ? ['Next: the nose', 'Next: the tail', 'Let’s fling it!'][tut().lesson] : 'To the slingshot'; if (les) $('goal').replaceChildren(el('small', { textContent: `${tut().lesson + 1} of 3` }), el('b', { textContent: les[1] }), ` ${les[2]} `, el('button', { id: 'tut-skip', textContent: 'Skip', onclick: skipTutorial }));
   $('mats').replaceChildren(...keys.map((k, i) => {
     const sw = el('i'), need = S.unlockAt('mat', k), locked = !open('mat', k); sw.style.background = SWATCH[k];
     const e = el('button', { id: 'mat-' + k, hidden: !!tut() && !S.STARTERS.includes(k), className: locked ? 'locked' : '', onclick: () => {
-      if (locked) { A.sfx.tick(); $('note').textContent = `${S.MATERIALS[k].name} opens at ${need} career points. You have ${career()}.`; return; }
+      if (locked) { A.sfx.tick(); $('note').textContent = k === 'dart' ? dartNote() : `${S.MATERIALS[k].name} opens at ${need} career points. You have ${career()}.`; return; }
       if (b[slot] === k) return drawShop(); if (S.isLegend(b)) Object.assign(b, okBuild(save.plain) && !S.isLegend(save.plain) ? save.plain : DEFAULT); b[slot] = k; if (!tut() || !save.taught) { save.build = { ...b }; save.plain = { ...b }; } A.sfx.pick(i % 6); newGlider(); glider.pop(slot); drawShop(); keep();
     } }, sw, S.MATERIALS[k].short || S.MATERIALS[k].name);
-    e.setAttribute('aria-pressed', b[slot] === k); if (locked) e.setAttribute('aria-label', `${S.MATERIALS[k].name}, locked until ${need} points`); return e;
+    e.setAttribute('aria-pressed', b[slot] === k); if (locked) e.setAttribute('aria-label', k === 'dart' ? `Lawn dart, locked. ${dartNote()}` : `${S.MATERIALS[k].name}, locked until ${need} points`); return e;
   }));
   sheet = clamp($('shop').offsetHeight / H / 2, 0.16, 0.34);
   const mine = S.LEGENDS.filter(k => open('mat', k)); $('legends').hidden = !mine.length || kit;
@@ -334,11 +338,15 @@ function drawShop() {
   for (const k in st) $('bar-' + k).querySelector('i').style.width = st[k] * 100 + '%';
 }
 
+// A lawn dart stands on its nose, tip in the ground at the very spot that was scored, and quivers.
+let twang = 0; const DART_LEAN = -1.2, DART_LONG = 1.72;
+function plant(g, x, y, z, yaw, shakeBy = 0) { const p = DART_LEAN + shakeBy; g.rotation.set(p, -yaw, 0); g.position.set(x - Math.sin(yaw) * Math.cos(p) * DART_LONG, y - Math.sin(p) * DART_LONG, z + Math.cos(yaw) * Math.cos(p) * DART_LONG); }
+
 /* ---------- slingshot ---------- */
 
 function openAim(newOne) {
   lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('looks').textContent = isTop() ? 'Pilot & scenery' : 'Change pilot'; $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; $('skip').hidden = !tut(); const point = !tut() && !lent() && !R.party && !save.pointed; $('aimbar').classList.toggle('pointing', point); document.body.classList.toggle('tut', !!tut()); document.body.classList.toggle('firstgo', !!tut() && !tut().step); if (R.party) partyMarks();
-  let told = false; const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Land on the gold island. No wind, no rush.'] : isTop() && !point && flipNote() ? (told = true, ['Steering has changed', 'It’s like the slingshot now: pull left to go right, pull down to climb. You can swap it back in the menu.']) : taskText(); $('task').hidden = !says || (isTop() && !!me().card.used && !told); if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ...(isTop() && point ? [] : [` ${says[1]}`])); drawTops(point); if (isTop() && !point) findTops();
+  let told = false; const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Land on the gold island. No wind, no rush.'] : isTop() && !point && flipNote() ? (told = true, ['Steering is back to normal', 'Drag the way you want to go. Liked it flipped? Turn on Pilot mode in the menu.']) : taskText(); $('task').hidden = !says || (isTop() && !!me().card.used && !told); if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ...(isTop() && point ? [] : [` ${says[1]}`])); drawTops(point); if (isTop() && !point) findTops();
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
   if (point) { const a = $('rebuild').getBoundingClientRect(), b = $('point').getBoundingClientRect(); $('point').style.setProperty('--x', `${Math.round(a.left + a.width / 2 - b.left)}px`); }
   hint(tut() || told ? '' : (!isTop() && flipNote()) || (save.thrown < 2 && !point ? 'Drag down to stretch, sideways to aim. Let go to fire.' : ''));
@@ -378,7 +386,8 @@ function react(e) {
   if (!MIDAIR.includes(k)) { $('act').style.visibility = 'hidden'; hint(''); $('spool').style.visibility = 'hidden'; }
   if (k === 'splash') { burst(60, () => { const a = Math.random() * 6.3, q = 1.5 + Math.random() * 4; return { vx: Math.cos(a) * q + sim.vx * 0.15, vz: Math.sin(a) * q + sim.vz * 0.15, vy: 4 + Math.random() * 8, g: 15, size: 0.45, grow: DUSTY.includes(lookOf(course)) ? 2.2 : 0.5, max: 1.1, a: 0.9, c: SPLASH[lookOf(course)][Math.random() > 0.5 ? 1 : 0] }; }); shake = 0.25; }
   if (k === 'skip') { burst(26, () => ({ vx: sim.vx * 0.3 + rnd(5), vz: sim.vz * 0.3 + rnd(5), vy: 3 + Math.random() * 4, g: 14, size: 0.36, grow: 0.4, max: 0.8, a: 0.9, c: SPLASH[lookOf(course)][0] })); shout(e.n === 1 ? 'Skip!' : `Skip ×${e.n}`); glider.frog.mood('panic'); }
-  if (['thud', 'bounce', 'bonk', 'stick'].includes(k)) { burst(k === 'stick' ? 14 : 20, () => ({ vx: rnd(6), vz: rnd(6), vy: 1 + Math.random() * 3.5, g: 7, drag: 2, size: 0.4, grow: 0.9, max: 0.9, a: 0.6, c: k === 'stick' ? '#ff8fc0' : '#f3dfb4' })); shake = Math.min(0.4, 0.1 + (e.hard || 5) * 0.02); }
+  if (k === 'dart') twang = 1;
+  if (['thud', 'bounce', 'bonk', 'stick', 'dart'].includes(k)) { burst(k === 'stick' ? 14 : 20, () => ({ vx: rnd(6), vz: rnd(6), vy: 1 + Math.random() * 3.5, g: 7, drag: 2, size: 0.4, grow: 0.9, max: 0.9, a: 0.6, c: k === 'stick' ? '#ff8fc0' : k === 'dart' ? '#9a6a3f' : '#f3dfb4' })); shake = Math.min(0.4, 0.1 + (e.hard || 5) * 0.02); }
   if (k === 'rest') settle(e.result);
 }
 const SPLASH = [['#f4feff', '#f4feff'], ['#ffffff', '#cfeefa'], ['#ff8a2a', '#ffd060'], ['#ffffff', '#ffe6f4'], ['#ffe0a4', '#e8b878'], ['#b8f07a', '#6c9c4c'], ['#38f0ff', '#ff5fd0'], ['#d8dae4', '#a8aab8']], DUSTY = [3, 4, 7];
@@ -387,7 +396,7 @@ const RING = { bull: ['Red centre', '#ef3e2c', '#fff'], yellow: ['Yellow ring', 
 const SOUND = { far: 'bull', yellow: 'ring', white: 'ring', red: 'land' };
 function settle(r) {
   // the plane you see must sit exactly where it was scored
-  if (!r.wet) { glider.position.x = sim.x; glider.position.z = sim.z; glider.position.y = sim.y + (sim.p.nose.stick ? 0.15 : 0.28); }
+  if (!r.wet) { glider.position.x = sim.x; glider.position.z = sim.z; glider.position.y = sim.y + (sim.p.nose.stick ? 0.15 : 0.28); if (sim.p.nose.dart) plant(glider, sim.x, sim.y, sim.z, sim.yaw); }
   const L = level(), T = task(), run = runs(), aims = T?.kind === 'target' || T?.kind === 'aim', lv = R.level, hitI = course.islands[r.island], ringed = hitI && RING[r.grade];
   if (hitI) { const [u, w] = S.toLocal(hitI, sim.x, sim.z), [mu, mw] = hitI.T.move ? hitI.T.move(sim.t) : [0, 0]; world.mark(r.grade === 'land' ? -1 : r.island, r.grade === 'land' ? null : r.dist, u - mu, w - mw); }
   const counts = !T || T.kind === 'score' || (aims && r.island === T.isl), wrong = aims && hitI && !counts; if (!counts) r = { ...r, points: 0 };
@@ -439,7 +448,7 @@ function record(r, gain, flown) {
     d.setDate(d.getDate() - 1); G.playedOn(st, today(), d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate());
     if (r.grade in S.POINTS && r.points > 0) (R.hits ||= []).push(S.POINTS[r.grade]);
     trip.done = { bull: r.grade === 'bull' && r.points > 0, ringed: r.points >= 25, points: r.points, wet: !!r.wet, far: r.far ?? -1, type: course.islands[r.island]?.type, throwNo: card.used, left: (card.max || S.THROWS) - card.used, pops: sim.pops, level: !!L || runs(), roundPoints: S.cardScore(card), roundHits: R.hits || [], dived: trip.dived, cutAt: trip.cutAt, mill: trip.mill, kinds: Object.keys(trip.kinds).length, threads: trip.threads, birds: sim.birds, skips: sim.skips, reborn: sim.reborn, build, hour: new Date().getHours() };
-    if (r.grade === 'bull' && gain > 0) { rec.bulls++; rec.tBulls++; }
+    if (r.grade === 'bull' && gain > 0) { rec.bulls++; rec.tBulls++; } if (winDart()) news.unshift('Unlocked: the Lawn dart nose! It sticks where it lands.');
     if (!R.haul && flown > rec.tFar) { rec.tFar = flown; rec.tFarBuild = S.SLOTS.map(k => me().build[k]); } rec.tSkips = Math.max(rec.tSkips, sim.skips);
     if (!R.haul && flown > rec.far) { if (rec.far > 150) news.push(`Your longest flight: ${flown} m`); rec.far = flown; rec.farBuild = S.SLOTS.map(k => me().build[k]); }
     if (sim.skips > rec.skips) { rec.skips = sim.skips; if (sim.skips > 2) news.push(`Skip record: ${sim.skips}`); }
@@ -571,7 +580,7 @@ function openLocker(which) {
   shelf = which || shelf; if (shelf === 'badges') return openBadges(); const c = career(), tabs = lockerTabs();
   const note = el('p', { id: 'l-note', className: 'small', textContent: shelf === 'all' ? `${(t => (t ? `${(t.at - c).toLocaleString()} points to ${S.trackName(t)}. ` : ''))(S.TRACK.find(t => !open(t.kind, t.id)))}Every point and star counts. You have ${c.toLocaleString()} so far. Far islands found: ${Object.keys(save.reached || {}).length} of ${S.WORLDS.length * 7}.` : shelf === 'special' ? `Land on a mountaintop, on the green patch under the star, on one of a world’s far islands. Mountaintops so far: ${PEAKS()} of ${S.WORLDS.length * 7}.` : shelf === 'pilot' ? 'Pilots don’t change how a glider flies. Pick your favourite.' : 'Trails are just for show.' }); let body;
   if (shelf === 'scene') { note.textContent = 'Changes how today’s map looks, and nothing else. Everyone still flies the same map.'; body = el('div', { className: 'worlds bscroll' }, ...S.WORLDS.map((w, i) => { const ok = open('world', i), e = el('button', { id: 'scene-' + i, className: ok ? '' : 'locked', onclick: () => { A.sfx.tick(); if (!ok) { note.textContent = `${w.name} opens at ${S.unlockAt('world', i).toLocaleString()} career points. You have ${c.toLocaleString()}.`; return; } setScene(i); openLocker('scene'); } }, el('b', { textContent: w.name }), el('span', { textContent: ok ? (i === sceneOn() ? 'On now' : '') : `${S.unlockAt('world', i).toLocaleString()} points` })); e.setAttribute('aria-pressed', i === sceneOn()); e.style.backgroundImage = `linear-gradient(#06243a00 30%,#06243acc),${swatch(i)}`; return e; })); }
-  else if (shelf === 'all') body = el('ol', { className: 'list tall' }, ...S.TRACK.map(t => { const got = open(t.kind, t.id), sw = el('i'); sw.style.background = artOf(t); return el('li', { className: got ? 'got' : '' }, sw, el('span', {}, S.trackName(t), el('small', { textContent: { mat: 'Material', world: 'World and 10 levels', pilot: 'Pilot', trail: 'Trail' }[t.kind] })), el('b', { textContent: got ? 'Yours' : t.at.toLocaleString() })); }));
+  else if (shelf === 'all') body = el('ol', { className: 'list tall' }, (() => { const got = open('mat', 'dart'), sw = el('i'); sw.style.background = SWATCH.dart; return el('li', { id: 'un-dart', className: got ? 'got' : 'extra' }, sw, el('span', {}, 'Lawn dart', el('small', { textContent: `Nose. Hit ${S.DART_AT} red centres` })), el('b', { textContent: got ? 'Yours' : `${save.rec.bulls}/${S.DART_AT}` })); })(), ...S.TRACK.map(t => { const got = open(t.kind, t.id), sw = el('i'); sw.style.background = artOf(t); return el('li', { className: got ? 'got' : '' }, sw, el('span', {}, S.trackName(t), el('small', { textContent: { mat: 'Material', world: 'World and 10 levels', pilot: 'Pilot', trail: 'Trail' }[t.kind] })), el('b', { textContent: got ? 'Yours' : t.at.toLocaleString() })); }));
   else if (shelf === 'special') body = el('ol', { className: 'list tall' }, ...S.LEGENDS.map(k => { const M = S.MATERIALS[k], got = open('mat', k), sw = el('i'); sw.style.background = legendArt(k); return el('li', { id: 'sp-' + k, className: got ? 'got' : '' }, sw, el('span', {}, got ? M.name : '???', el('small', { textContent: got ? M.trick : `A mountaintop in ${S.WORLDS[M.legend].name}` })), el('b', { textContent: got ? 'Yours' : '' })); }));
   else {
     const all = shelf === 'pilot' ? S.PILOTS : S.TRAILS; body = el('div', { className: 'shelf' }, ...Object.keys(all).sort((a, b) => S.unlockAt(shelf, a) - S.unlockAt(shelf, b)).map(k => {
@@ -579,7 +588,7 @@ function openLocker(which) {
       sw.style.background = (shelf === 'trail' ? `${TRAIL_ART[k]},linear-gradient(#1668c9,#5fb8ee)` : artOf({ kind: shelf, id: k })); e.setAttribute('aria-pressed', save[shelf] === k); return e;
     }));
   }
-  modal(el('h2', { textContent: 'Locker' }), tabs, note, body, el('button', { id: 't-ok', className: 'big', textContent: 'Done', onclick: closeModal })); if (shelf === 'all') body.querySelector('li:not(.got)')?.scrollIntoView({ block: 'center' });
+  modal(el('h2', { textContent: 'Locker' }), tabs, note, body, el('button', { id: 't-ok', className: 'big', textContent: 'Done', onclick: closeModal })); if (shelf === 'all') body.querySelector('li:not(.got):not(.extra)')?.scrollIntoView({ block: 'center' });
 }
 const pretty = v => (v >= 100 || Number.isInteger(v) ? Math.floor(v) : v).toLocaleString(undefined, { maximumFractionDigits: 1 });
 function medal(icon, metal) { const m = el('i', { className: `medal ${metal || 'none'}` }); m.innerHTML = G.picture(icon); return m; } // fixed drawings only, never anything typed by a player
@@ -721,7 +730,7 @@ function openMove() {
 
 const mouse = () => lastType === 'mouse';
 const HELP = () => [
-  ['Flying', [mouse() ? 'Pull back from the slingshot with the mouse and let go. Then just move the mouse to steer, or use the arrow keys.' : 'Drag down from the slingshot and let go. Then drag anywhere to steer, or turn on tilt.', `Steering works like the slingshot: ${mouse() ? 'move' : 'pull'} left to go right, and down to climb. ${mouse() ? 'The left and right arrow keys go the way they point. ' : ''}You can flip either one in the menu.`, 'You steer until the line runs out. Cut it early and you fly further.', `After it snaps you get one dive: ${mouse() ? 'click, or press Space' : 'tap, or press Dive'}. Drag to look around.`]],
+  ['Flying', [mouse() ? 'Pull back from the slingshot with the mouse and let go. Then just move the mouse to steer, or use the arrow keys.' : 'Drag down from the slingshot and let go. Then drag anywhere to steer, or turn on tilt.', 'Want it to feel like a real plane? Pilot mode, in the menu, flips up and down, left and right, or both.', 'You steer until the line runs out. Cut it early and you fly further.', `After it snaps you get one dive: ${mouse() ? 'click, or press Space' : 'tap, or press Dive'}. Drag to look around.`]],
   ['Scoring', ['Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The dark dot shows the spot that counted.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`]],
   ['Extras', ['Balloons: red is speed, green is lift, blue is a fresh line, gold is 100 points. Birds are 20.', 'Reach an island on the horizon and your best plane stays there. Land on its mountaintop to win a special plane.', `In Free Fly, ${mouse() ? 'hold the mouse button to boost and double-click to roll' : 'hold Boost to go faster and double-tap to roll'}. The radar has hunches about secrets.`]],
 ];
@@ -750,12 +759,16 @@ function openTilt(msg) { // shows the phone's own movement, so you can see wheth
   const tick = () => { if (run !== dotRun || $('modal').hidden || !pad.isConnected) return; const t = save.tilt ? Look.steer() : null, q = Look.report(); if (t) dot.style.transform = `translate(${t.x * 52}px,${-t.y * 52}px)`; info.textContent = q.answer ? `Phone says: ${q.answer}. Readings: ${q.count}${q.source ? ` (${q.source})` : ''}.` : ''; requestAnimationFrame(tick); }; tick();
 }
 const touchy = navigator.maxTouchPoints > 0; // tilt is no use on a laptop
-const flipText = { invert: () => `Flip up/down: ${inverted() ? 'on' : 'off'}`, mirror: () => `Flip left/right: ${mirrored() ? 'on' : 'off'}` };
-const flipButtons = id => ['mirror', 'invert'].map(k => el('button', { id: `${id}-${k}`, textContent: flipText[k](), onclick: e => { const was = mirrored(); if (k === 'invert') { save.mirror = was; save.invert = !inverted(); } else save.mirror = !was; hover = null; input.x = input.y = 0; store(); e.target.textContent = flipText[k](); } }));
+const pilotText = () => `Pilot mode: ${inverted() || mirrored() ? 'on' : 'off'}`;
+function openPilot(back) {
+  const row = (k, name, on, off, is) => { const draw = () => { b.setAttribute('aria-checked', is()); b.replaceChildren(el('b', { textContent: `${name}: ${is() ? 'on' : 'off'}` }), el('small', { textContent: is() ? on : off })); }, b = el('button', { id: 'p-' + k, className: 'switch', role: 'switch', onclick: () => { save[k] = !is(); hover = null; input.x = input.y = 0; store(); A.sfx.tick(); draw(); } }); b.setAttribute('role', 'switch'); draw(); return b; };
+  modal(el('h2', { textContent: 'Pilot mode' }), el('p', { textContent: 'Steer like you’re holding the stick of a real plane. Turn on either one, or both.' }), row('invert', 'Up and down', 'Pull down to climb, push up to dive.', 'Drag up to climb, drag down to dive.', inverted), row('mirror', 'Left and right', 'Pull left to go right, pull right to go left.', 'Drag left to go left, drag right to go right.', mirrored), el('button', { id: 'p-ok', className: 'big', textContent: 'Done', onclick: back }));
+}
+const pilotButton = (id, back) => el('button', { id: id + '-pilot', textContent: pilotText(), onclick: () => openPilot(back) });
 const soundButton = id => el('button', { id, textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } });
 function openMenu() {
   modal(el('h2', { textContent: 'Paused' }), el('button', { id: 'm-go', className: 'big', textContent: 'Back to it', onclick: closeModal }),
-    el('div', { className: 'pair' }, el('button', { id: 'm-how', textContent: 'How to play', onclick: () => openHow(openMenu) }), soundButton('m-mute'), ...flipButtons('m'), ...(touchy ? [el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), ...menuBell(), el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })),
+    el('div', { className: 'pair' }, el('button', { id: 'm-how', textContent: 'How to play', onclick: () => openHow(openMenu) }), soundButton('m-mute'), pilotButton('m', openMenu), ...(touchy ? [el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), ...menuBell(), el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })),
     ...(R?.online && !R.party.over ? [el('button', { id: 'm-leave', textContent: 'Leave this game for good', onclick: () => { B.party(`/${R.online.code}/leave`, {}).catch(() => {}); save.round = null; store(); R.party.over = true; closeModal(); openTitle(); } })] : []));
 }
 function openParty(game) {
@@ -973,7 +986,7 @@ function radar() {
   x.fillStyle = '#ef3e2c'; x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.moveTo(n / 2, n * 0.62 - 12); x.lineTo(n / 2 + 8, n * 0.62 + 8); x.lineTo(n / 2 - 8, n * 0.62 + 8); x.closePath(); x.stroke(); x.fill();
 }
 function openRoamMenu() {
-  bank(); modal(el('h2', { textContent: 'Free Fly' }), el('p', { textContent: `${(F.far / 1000).toFixed(1)} km so far, ${save.roam.scrap.toLocaleString()} scrap in the bank.` }), el('button', { id: 'rm-go', className: 'big', textContent: 'Keep flying', onclick: closeModal }), el('div', { className: 'pair' }, el('button', { id: 'rm-hangar', textContent: 'Engines', onclick: openHangar }), el('button', { id: 'rm-log', textContent: 'Logbook', onclick: openLog }), el('button', { id: 'rm-how', textContent: 'How to play', onclick: () => openHow(openRoamMenu) }), soundButton('rm-mute'), ...flipButtons('rm'), ...(touchy ? [el('button', { id: 'rm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), el('button', { id: 'rm-quit', textContent: 'Main menu', onclick: () => { closeModal(); sync(); openTitle(); } })));
+  bank(); modal(el('h2', { textContent: 'Free Fly' }), el('p', { textContent: `${(F.far / 1000).toFixed(1)} km so far, ${save.roam.scrap.toLocaleString()} scrap in the bank.` }), el('button', { id: 'rm-go', className: 'big', textContent: 'Keep flying', onclick: closeModal }), el('div', { className: 'pair' }, el('button', { id: 'rm-hangar', textContent: 'Engines', onclick: openHangar }), el('button', { id: 'rm-log', textContent: 'Logbook', onclick: openLog }), el('button', { id: 'rm-how', textContent: 'How to play', onclick: () => openHow(openRoamMenu) }), soundButton('rm-mute'), pilotButton('rm', openRoamMenu), ...(touchy ? [el('button', { id: 'rm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), el('button', { id: 'rm-quit', textContent: 'Main menu', onclick: () => { closeModal(); sync(); openTitle(); } })));
 }
 function openHangar() {
   const q = save.roam; modal(el('h2', { textContent: 'Engines' }), el('p', { className: 'small', textContent: `You have ${q.scrap.toLocaleString()} scrap. Pick it up as you fly, or find secrets for more.` }), el('ol', { className: 'engines' }, ...Object.entries(Ro.ENGINES).map(([k, E]) => { const own = q.own.includes(k), on = q.engine === k, can = q.scrap >= E.price; return el('li', { className: on ? 'best' : '' }, el('div', {}, el('b', { textContent: E.name }), el('small', { textContent: E.blurb }), el('s', {}, Object.assign(el('i'), { style: `width:${(E.boost / 120) * 100}%` }))), el('button', { id: 'en-' + k, disabled: !own && !can, textContent: on ? 'Fitted' : own ? 'Fit' : E.price.toLocaleString(), onclick: () => { if (on) return; if (!own) { if (!can) return; q.scrap -= E.price; q.own.push(k); A.sfx.peak(); } else A.sfx.clip(); q.engine = k; if (F) { F.engine = k; fitEngine(); } store(); sync(); openHangar(); } })); })), el('button', { id: 'en-ok', className: 'big', textContent: 'Done', onclick: () => (F ? openRoamMenu() : closeModal()) }));
@@ -1117,6 +1130,7 @@ function pose(dt) {
   else if (sim.phase === 'slide') { glider.position.set(sim.x, sim.y + 0.28, sim.z); settleRot(dt, 9); glider.rotation.y += Math.hypot(sim.vx, sim.vz) * dt * 0.12; }
   else if (screen === 'fly' || screen === 'result') {
     if (lastResult?.wet) { glider.position.y = lookOf(course) === 3 ? Math.max(-6, glider.position.y - dt * 3) : DUSTY.includes(course.world) ? Math.max(-0.35, glider.position.y - dt * 0.3) : -0.12 + Math.sin(time * 1.7) * 0.1; settleRot(dt, 4); glider.rotation.z = Math.sin(time * 1.1) * 0.12; } 
+    else if (sim.p.nose.dart) { if (glider.parent === scene) { twang *= Math.exp(-dt * 3.2); plant(glider, sim.x, sim.y, sim.z, sim.yaw, Math.sin(time * 34) * twang * 0.13); } }
     else if (!sim.p.nose.stick && glider.parent === scene) { glider.position.y = sim.y + 0.28; settleRot(dt, 9); }
   }
   recoil *= Math.exp(-dt * 5); sling.stretch(V(0, 0.2 + Math.sin(recoil * 30) * recoil * 0.3, 0.3 - Math.cos(recoil * 34) * recoil * 1.3));

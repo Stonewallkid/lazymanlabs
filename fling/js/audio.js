@@ -35,6 +35,7 @@ export const sfx = {
   peak: () => [523, 784, 1047, 1319, 1047, 1319, 1568, 2093, 2637].forEach((f, i) => pluck(f, i * 0.11, 0.28)),
   thud: () => { tone(130, 45, 0.2, { vol: 0.6 }); hiss(700, 200, 0.3, { vol: 0.35 }); },
   bonk: () => { tone(320, 120, 0.2, { type: 'triangle', vol: 0.5 }); tone(700, 500, 0.08, { type: 'square', vol: 0.08 }); },
+  dart: () => { hiss(300, 900, 0.09, { vol: 0.7, q: 2 }); tone(150, 60, 0.14, { vol: 0.7 }); for (let i = 0; i < 5; i++) setTimeout(() => tone(330 - i * 8, 300 - i * 8, 0.05, { vol: 0.2 - i * 0.035 }), 60 + i * 55); },
   stick: () => { hiss(400, 1500, 0.13, { vol: 0.55, q: 3 }); tone(220, 90, 0.16, { vol: 0.5 }); },
   splash: () => { hiss(900, 260, 0.9, { vol: 0.65, type: 'lowpass' }); hiss(3800, 1200, 0.5, { vol: 0.2, at: 0.05 }); tone(210, 60, 0.3, { vol: 0.3 }); },
   bull: () => [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => pluck(f, i * 0.075, 0.26)),
