@@ -168,21 +168,21 @@ function startRound(at, names, rival) {
   setCourse(at); clearWrecks();
   const b = myBuild(), crew = [save.pilot, ...Object.keys(S.PILOTS).filter(k => k !== save.pilot && open('pilot', k))];
   R = { seed: at.seed, world: at.world || 0, classic: !!at.classic, rival: rival || null, players: names.map((n, i) => ({ name: n, card: S.newCard(), build: { ...b }, ...(names.length > 1 ? { pilot: crew[i % crew.length] } : {}) })) }; turn = 0;
-  yaw = course.islands[0].a; keep(); openShop();
+  yaw = course.islands[0].a; keep(); begin();
 }
 // The task is whatever a solo run is about: a level, today's challenge or the Long Haul. Free rounds have none.
 const HAUL_TASK = { kind: 'far', throws: S.HAUL.throws };
 const task = () => level() || R?.daily || (R?.haul ? HAUL_TASK : null), runs = () => !!(R?.haul || (R?.daily && R.daily.kind !== 'score')), lent = () => !!task()?.build || !!(R?.party && P.kitOf(R.party));
 const taskText = () => { if (R?.party) return partyText(); const L = level(); return L ? [levelText(L, course), starText(L)] : isTop() ? [`Today’s map: ${S.WORLDS[R.world].name}`, 'Eight gliders, six targets. The closer to the red, the more points.'] : R?.daily ? [`Today: ${dailyText(R.daily).toLowerCase()}`, dailyGoal(R.daily)] : R?.haul ? ['Long Haul', `Chase the blue balloons. Each one is a fresh thread. ${S.HAUL.throws} flights, longest counts.`] : null; };
-// Straight to the slingshot, unless it's your first go or the glider is the whole question.
-const begin = () => (save.thrown && (R.level || lent()) ? openAim(true) : openShop());
+// Every game opens at the slingshot. Changing the glider is one tap away, never in the way.
+const begin = () => openAim(true);
 function startDaily(D = { ...daily() }) {
   setCourse(D); clearWrecks(); R = { seed: D.seed, world: D.world, classic: false, rival: null, daily: D, tally: 0, flights: [], players: [{ name: 'You', card: S.newCard(D.throws), build: { ...(D.build || myBuild()) } }] }; turn = 0;
   yaw = course.islands[D.isl ?? 0].a * (D.kind === 'far' ? 0 : 1); keep(); begin();
 }
 const startTop = () => startDaily({ ...topToday() });
 function startHaul() {
-  setCourse({ haul: true }); clearWrecks(); R = { seed: S.HAUL.seed, world: S.HAUL.world, classic: false, rival: null, haul: true, tally: 0, flights: [], players: [{ name: 'You', card: S.newCard(S.HAUL.throws), build: { ...myBuild() } }] }; turn = 0; world.bestAt(save.rec.haul); yaw = 0; keep(); openShop();
+  setCourse({ haul: true }); clearWrecks(); R = { seed: S.HAUL.seed, world: S.HAUL.world, classic: false, rival: null, haul: true, tally: 0, flights: [], players: [{ name: 'You', card: S.newCard(S.HAUL.throws), build: { ...myBuild() } }] }; turn = 0; world.bestAt(save.rec.haul); yaw = 0; keep(); begin();
 }
 // The level Play opens: the next one without a star in the world you were last in, then in the other worlds, then any missing stars.
 function nextUp() {
@@ -200,23 +200,27 @@ function resume(q = save.round) {
   R = { seed: q.seed, world: w, classic, rival: q.rival, ...(L ? { level: q.level } : {}), ...(q.daily ? { daily: q.daily } : {}), ...(q.haul ? { haul: true } : {}), ...(q.daily || q.haul ? { tally: q.tally || 0, flights: q.flights || [], longest: q.longest || 0 } : {}), ...(q.hits ? { hits: q.hits } : {}), players: q.players.map(p => ({ ...p, build: kit ? { ...kit } : okBuild(p.build) ? p.build : { ...DEFAULT } })) };
   turn = q.turn; if (S.cardDone(me().card)) turn = Math.max(0, nextTurn()); if (q.haul) world.bestAt(save.rec.haul); const T = task(); yaw = q.haul || T?.kind === 'far' ? 0 : T?.kind === 'reach' ? course.far[T.far].a : course.islands[T?.isl ?? 0].a; begin();
 }
-/* The first go: learn by doing one real throw. It never touches a round you have saved. */
+/* The first go: one real throw with a ready-made glider, then build your own, one part at a time. It never touches a round you have saved. */
 const LESSONS = [
-  ['wings', 'Wings: how it glides', 'Some float for ages, some drop like a stone. Try a few and watch the bars.'],
-  ['nose', 'Nose: how it lands', 'Rubber bounces. Gum sticks where it hits. Cardboard just flops.'],
-  ['tail', 'Tail: how long you steer', 'You can only steer while a thread holds on. The tail decides how long it is.'],
+  ['wings', 'Pick your wings', 'They decide how it glides. Tap a few and watch the bars.'],
+  ['nose', 'Pick a nose', 'It decides how you land. Rubber bounces. Gum sticks where it hits.'],
+  ['tail', 'Pick a tail', 'It decides how long the thread is, and that’s how long you can steer.'],
 ];
 const tut = () => R?.tut;
 function startTutorial() {
   wanted = null;  Count.mark({ tut: 'begun' });
   closeModal(); const build = { nose: 'cardboard', wings: 'cardboard', tail: 'balsa' }; setCourse({ practice: build }); clearWrecks();
-  R = { seed: 1000, world: 0, classic: false, rival: null, tut: { lesson: 0, told: {} }, players: [{ name: 'Practice', card: S.newCard(99), build }] }; turn = 0; yaw = 0; slot = LESSONS[0][0]; openShop();
+  R = { seed: 1000, world: 0, classic: false, rival: null, tut: { lesson: 0, told: {} /* then flew: true, and the lessons start */ }, players: [{ name: 'Practice', card: S.newCard(99), build }] }; turn = 0; yaw = 0; openAim(true);
 }
+function buildFirst() { tut().lesson = 0; slot = LESSONS[0][0]; openShop(); }
 function endTutorial() { save.taught = 1; if (R?.tut) { delete R.tut; R.taught = 1; } document.body.classList.remove('tut'); coach(null); store(); }
 function skipTutorial() { Count.mark({ tut: 'skipped' }); endTutorial(); afterTutorial(); }
 function afterTutorial() { const go = wanted; wanted = null; if (go) go(); else openTitle(); }
 // The big button in the workshop steps through the lessons first.
-function toSling() { const t = tut(); if (t && t.lesson < LESSONS.length - 1) { t.lesson++; slot = LESSONS[t.lesson][0]; drawShop(); return; } if (t) { setCourse({ practice: me().build }); yaw = 0; } openAim(false); }
+function toSling() {
+  const t = tut(); if (!t) return openAim(false); if (t.lesson < LESSONS.length - 1) { t.lesson++; slot = LESSONS[t.lesson][0]; drawShop(); return; }
+  if (!save.taught) { save.build = { ...me().build }; save.plain = { ...me().build }; } Count.mark({ tut: 'finished' }); endTutorial(); afterTutorial();
+}
 // A note over the flight. While it has a button, the world holds its breath.
 function coach(title, text, button) {
   const c = $('coach'); holding = !!button; c.className = title ? 'on' : ''; if (!title) return; c.replaceChildren(el('b', { textContent: title }), ...(text ? [el('span', { textContent: text })] : []), ...(button ? [el('button', { id: 'co-ok', className: 'big', textContent: button, onclick: () => { coach(null); hover = null; } })] : []));
@@ -266,10 +270,9 @@ const SWATCH = {
 const legendArt = k => `radial-gradient(circle at 35% 30%,#ffffffcc 0 9%,transparent 24%),linear-gradient(135deg,${LEGEND_ART[k][0]},${LEGEND_ART[k][1]})`;
 function openShop() { document.body.classList.toggle('tut', !!tut()); show('shop'); newGlider(); drawShop(); hud(); spin = 0.6; sling.visible = true; }
 function drawShop() {
-  drawTops(); if (isTop()) findTops();
   const b = me().build; $('gname').textContent = S.gliderName(b);
   $('slots').replaceChildren(...S.SLOTS.map(s => { const e = el('button', { role: 'tab', id: 'slot-' + s, onclick: () => { slot = s; A.sfx.tick(); drawShop(); } }, s[0].toUpperCase() + s.slice(1), el('span', { textContent: S.MATERIALS[b[s]].name })); e.setAttribute('aria-selected', s === slot); return e; }));
-  const keys = [...S.STARTERS, ...S.TRACK.filter(t => t.kind === 'mat').map(t => t.id)], kit = lent(), says = taskText(); $('shop').classList.toggle('lent', kit); const les = tut() && LESSONS[tut().lesson]; $('goal').hidden = !says && !les; $('goal').classList.toggle('teach', !!les); $('toaim').textContent = les && tut().lesson < 2 ? 'Next' : 'To the slingshot'; if (les) $('goal').replaceChildren(el('small', { textContent: `${tut().lesson + 1} of 3` }), el('b', { textContent: les[1] }), ` ${les[2]} `, el('button', { id: 'tut-skip', textContent: 'Skip', onclick: skipTutorial })); else if (says) $('goal').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`);
+  const keys = [...S.STARTERS, ...S.TRACK.filter(t => t.kind === 'mat').map(t => t.id)], kit = lent(); $('shop').classList.toggle('lent', kit); const les = tut() && LESSONS[tut().lesson]; $('goal').hidden = !les; $('goal').classList.toggle('teach', !!les); $('toaim').textContent = les ? ['Next: the nose', 'Next: the tail', 'Let’s fling it!'][tut().lesson] : 'To the slingshot'; if (les) $('goal').replaceChildren(el('small', { textContent: `${tut().lesson + 1} of 3` }), el('b', { textContent: les[1] }), ` ${les[2]} `, el('button', { id: 'tut-skip', textContent: 'Skip', onclick: skipTutorial }));
   $('mats').replaceChildren(...keys.map((k, i) => {
     const sw = el('i'), need = S.unlockAt('mat', k), locked = !open('mat', k); sw.style.background = SWATCH[k];
     const e = el('button', { id: 'mat-' + k, hidden: !!tut() && !S.STARTERS.includes(k), className: locked ? 'locked' : '', onclick: () => {
@@ -290,15 +293,16 @@ function drawShop() {
 /* ---------- slingshot ---------- */
 
 function openAim(newOne) {
-  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; if (R.party) partyMarks();
-  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Slide sideways to aim. Further back means more power. Aim for the painted rings.'] : taskText(); $('task').hidden = !says; if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ` ${says[1]}`);
+  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; $('skip').hidden = !tut(); const point = !tut() && !lent() && !R.party && !save.pointed; $('aimbar').classList.toggle('pointing', point); document.body.classList.toggle('tut', !!tut()); if (R.party) partyMarks();
+  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Aim for the painted rings.'] : taskText(); $('task').hidden = !says || (isTop() && !!me().card.used); if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ...(isTop() && point ? [] : [` ${says[1]}`])); drawTops(point); if (isTop() && !point) findTops();
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
-  hint(save.thrown < 2 && !tut() ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
+  if (point) { const a = $('rebuild').getBoundingClientRect(), b = $('point').getBoundingClientRect(); $('point').style.setProperty('--x', `${Math.round(a.left + a.width / 2 - b.left)}px`); }
+  hint(save.thrown < 2 && !tut() && !point ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
 }
 function fire() {
   if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; }
   sim = S.launch(me().build, course, round(), yaw, pull, time); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
-  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; Count.mark({ throws: 1, mode: R.tut || R.taught ? 'tutorial' : R.level ? 'levels' : isTop() ? 'top' : R.daily ? 'daily' : R.haul ? 'haul' : R.online ? 'online' : R.party || R.players.length > 1 ? 'party' : 'practice' }); lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
+  thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; if ($('aimbar').classList.contains('pointing')) save.pointed = 1; Count.mark({ throws: 1, mode: R.tut || R.taught ? 'tutorial' : R.level ? 'levels' : isTop() ? 'top' : R.daily ? 'daily' : R.haul ? 'haul' : R.online ? 'online' : R.party || R.players.length > 1 ? 'party' : 'practice' }); lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
   hover = null; $('hand').className = ''; show('fly'); $('act').textContent = 'Cut the thread'; $('act').className = ''; $('act').style.visibility = ''; $('spool').style.visibility = 'visible';
   glider.frog.mood('calm'); if (tut()) hint(''); else hint(save.tilt && Look.working() ? ((save.leaned ||= 0) < 3 ? (save.leaned++, 'Lean your phone to steer.') : '') : mouse() ? ((save.moused ||= 0) < 3 ? (save.moused++, 'Move the mouse to steer.') : '') : save.thrown <= 2 ? 'Drag anywhere to steer while the thread lasts.' : ''); acc = 0;
 }
@@ -353,7 +357,7 @@ function settle(r) {
   $('rhead').textContent = gain > 0 ? `+${gain} ${head}` : head; $('rtext').textContent = text; const chip = $('rchip'); chip.hidden = !ringed || !counts; if (ringed) { chip.textContent = ringed[0]; chip.style.background = ringed[1]; chip.style.color = ringed[2]; } $('rnews').replaceChildren(...news.map(n => el('span', { textContent: n }))); if (news.length) setTimeout(() => A.sfx.perfect(), 900); keep(); hud();
   if (S.cardDone(c) && R.players.length === 1) $('rnext').textContent = L ? 'See your stars' : run ? 'See how you did' : 'See your score';
   else { const n = nextTurn(); $('rnext').textContent = n < 0 ? 'See the scores' : n === turn ? 'Throw again' : `Pass to ${R.players[n].name}`; }
-  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); if (tut()) { coach(null); $('rbuild').hidden = true; if (r.points > 0 || c.used >= 3) { Count.mark({ tut: 'finished' }); endTutorial(); $('rnext').textContent = wanted ? 'Start playing' : 'Back to the menu'; $('rnews').prepend(el('span', { textContent: 'That’s all you need. The rest, you’ll find out.' })); } else $('rnews').prepend(el('span', { textContent: 'Everyone misses at first. Have another go!' })); } setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
+  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); if (tut()) { coach(null); $('rbuild').hidden = true; if (r.points > 0 || c.used >= 3) { tut().flew = true; $('rnext').textContent = 'Build my own'; $('rnews').replaceChildren(el('span', { textContent: 'That’s how you fly. Now build your own glider.' })); } else $('rnews').prepend(el('span', { textContent: 'Everyone misses at first. Have another go!' })); } setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
 }
 // Move a level's goal along, and pay out any star not won before.
 let owed = 0;
@@ -401,10 +405,10 @@ function record(r, gain, flown) {
 const share = () => B.push(save.rec);
 function nextTurn() { const n = R.players.length; for (let i = 1; i <= n; i++) { const k = (turn + i) % n; if (!S.cardDone(R.players[k].card)) return k; } return -1; }
 function advance(rebuild) {
-  if (R.taught) return afterTutorial();
+  if (tut()?.flew) return buildFirst(); if (R.taught) return afterTutorial();
   if (R.party) return partyGo();
   const n = nextTurn(); if (n < 0) return finish(); const changed = n !== turn; turn = n; keep();
-  if (rebuild || (changed && me().card.used === 0)) openShop(); else openAim(true);
+  if (rebuild) openShop(); else openAim(true);
 }
 
 /* ---------- end of round ---------- */
@@ -496,9 +500,9 @@ async function findTops() {
   if (Date.now() - topsAt > 45000 || tops.day !== today()) { if (B.status() === 'waiting') return void setTimeout(() => isTop() && findTops(), 1500); topsAt = Date.now(); const d = today(), get = async id => { try { return (await B.top(B.BOARDS.find(b => b.id === id), 'today', d))?.[0] || null; } catch { return null; } }, [score, long] = await Promise.all([get('day'), get('long')]); tops = { day: d, score, long }; }
   drawTops();
 }
-function drawTops() {
-  const box = $('records'); box.hidden = !isTop(); if (box.hidden) return; const rec = save.rec, mine = rec.dayId === today(), t = tops.day === today() ? tops : {};
-  const tile = (name, top, own, unit) => { const best = top && top.value >= own ? top : own ? { value: own, nick: 'You' } : null, me1 = best && (best.nick === 'You' || best.id === B.myId()); return el('div', {}, el('small', { textContent: name }), el('b', { textContent: best ? best.value.toLocaleString() + unit : '–' }), el('span', {}, best ? (me1 ? 'You!' : best.nick) : 'Be the first', ...(best && !me1 ? flair(best.flair, 'tiny') : [])), ...(own && best && !me1 ? [el('span', { textContent: `You: ${own.toLocaleString()}${unit}` })] : [])); };
+function drawTops(hide) {
+  const box = $('records'); box.hidden = !isTop() || !!hide || $('aimbar').classList.contains('pointing'); if (box.hidden) return; const rec = save.rec, mine = rec.dayId === today(), t = tops.day === today() ? tops : {};
+  const tile = (name, top, own, unit) => { const best = top && top.value >= own ? top : own ? { value: own, nick: 'You' } : null, me1 = best && (best.nick === 'You' || best.id === B.myId()); return el('div', {}, el('small', { textContent: name }), ...(best ? [el('b', { textContent: best.value.toLocaleString() + unit })] : []), el('span', {}, best ? (me1 ? 'You!' : best.nick) : 'Be the first', ...(best && !me1 ? flair(best.flair, 'tiny') : []))); };
   box.replaceChildren(tile('Top score today', t.score, mine ? rec.day : 0, ''), tile('Longest flight today', t.long, mine ? rec.tLong : 0, ' m'));
 }
 const modal = (...kids) => { delete $('modal').dataset.stay; $('modalcard').replaceChildren(...kids); $('modal').hidden = false; };
@@ -756,7 +760,7 @@ function startParty(g, online = null) { stopWaiting(); R = null; setCourse(g); c
 function partyGo() {
   const g = R.party; if (g.over) return partyDone(); const can = P.may(g); if (R.online && !can.includes(R.online.you)) return openWait(); stopWaiting(); turn = R.online ? R.online.you : can[0]; lastE = g.e;
   const p = me(), kit = P.kitOf(g), s = g.shot, T = g.game === 'closest' ? P.targetOf(g) : s?.i ?? -1; p.build = kit ? { nose: kit[0], wings: kit[1], tail: kit[2] } : p.own; yaw = T >= 0 ? course.islands[T].a : s?.f >= 0 ? course.far[s.f].a : g.game === 'knockout' ? 0 : course.islands[0].a; keep();
-  if (!kit && !p.built) { p.built = true; openShop(); } else openAim(true);
+  openAim(true);
 }
 function partySettle(r, flown, news) {
   const g = R.party, I = course.islands[r.island], T = course.islands[P.targetOf(g)], [mu, mw] = I?.T.move ? I.T.move(sim.t) : [0, 0], [u, w] = I ? S.toLocal(I, sim.x, sim.z) : [0, 0], [tx, tz] = T ? S.targetCentre(T, sim.t) : [0, 0], step = Math.max(1, Math.ceil(path.length / 150));
@@ -940,7 +944,7 @@ on('play', play); on('more', openModes); on('r-menu', openRoamMenu); { const b =
 
 on('toaim', toSling); on('aimtilt', () => openTilt());
 // A new visit has to ask the phone again, and the ask must come from a real touch.
-document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', openShop); on('rnext', () => { $('rnext').hidden = false; advance(false); }); on('rbuild', () => advance(true));
+document.addEventListener('touchend', () => { if (save.tilt && !Look.working() && screen !== 'load') Look.start().then(ok => ok && Look.recentre()); }, true); on('rebuild', () => { save.pointed = 1; openShop(); }); on('skip', skipTutorial); on('rnext', () => { $('rnext').hidden = false; advance(false); }); on('rbuild', () => advance(true));
 on('again', () => R.level ? startLevel(R.level.w, R.level.n) : R.party ? (R.online ? openGame(R.party.game) : startParty(P.newGame({ ...R.party, names: R.party.players.map(q => q.name), seed: freshSeed() }))) : R.haul ? startHaul() : isTop() ? startTop() : R.daily ? startDaily() : startRound(R, R.players.map(p => p.name), R.rival)); on('home', openTitle);
 on('copy', async () => { const t = challenge(); if (SITE && navigator.share) { try { await navigator.share({ text: t }); Count.mark({ shares: 1 }); return; } catch (e) { if (e?.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); Count.mark({ shares: 1 }); $('copy').textContent = 'Copied. Paste it to a friend'; } catch { $('copytext').hidden = false; $('copytext').value = t; $('copytext').select(); $('copy').textContent = 'Select and copy the text below'; } });
 $('act').addEventListener('pointerdown', e => { e.stopPropagation(); A.wake(); act(); });
