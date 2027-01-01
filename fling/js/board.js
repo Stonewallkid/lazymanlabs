@@ -7,11 +7,12 @@ import { MATERIALS } from './sim.js';
 
 // `field` holds the all-time record, `today` the same thing for the current day only.
 export const BOARDS = [
-  { id: 'day', name: 'Top score', today: 'day', unit: '', blurb: '' }, // so is this one
+  { id: 'day', name: 'Top score', today: 'day', unit: '', blurb: '' }, // so are these two
+  { id: 'long', name: 'Longest flight', today: 'tLong', unit: ' m', blurb: '' },
   { id: 'course', name: 'Challenge', today: 'tChal', unit: '', blurb: '' }, // main.js fills in what today's challenge is
   { id: 'haul', name: 'Long Haul', field: 'haul', today: 'tHaul', unit: ' m', blurb: 'Longest flight on the Long Haul map. It’s the same map for everyone, every day.' },
-  { id: 'points', name: 'Points', field: 'points', today: 'tPoints', unit: '', blurb: 'Highest score in one round.' },
-  { id: 'far', name: 'Distance', field: 'far', today: 'tFar', build: ['farBuild', 'tFarBuild'], unit: ' m', blurb: 'Longest single flight, wet or dry, anywhere but Long Haul.' },
+  { id: 'points', name: 'Points', field: 'points', unit: '', blurb: 'Highest score in one round.' },
+  { id: 'far', name: 'Distance', field: 'far', build: ['farBuild'], unit: ' m', blurb: 'Longest single flight, wet or dry, anywhere but Long Haul.' },
   { id: 'bulls', name: 'Bullseyes', field: 'bulls', today: 'tBulls', unit: '', blurb: 'Red centres hit.' },
   { id: 'stars', name: 'Stars', field: 'stars', today: 'tStars', unit: '', blurb: 'Stars won in the levels.' },
   { id: 'total', name: 'Total km', field: 'total', scale: 1000, unit: ' km', blurb: 'Every flight added together.' },
