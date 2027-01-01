@@ -122,8 +122,8 @@ function shout(t) { const s = $('shout'); s.textContent = t; s.classList.remove(
 // Today's map can wear any scenery you've unlocked. Nothing else about it changes, so records stay fair.
 const SUNNY = [0, 0, 1], sceneOn = () => (open('world', save.scene || 0) ? save.scene || 0 : 0);
 function setScene(k) { save.scene = k; store(); if (screen === 'title') openTitle(); else if (isTop() && ['aim', 'shop'].includes(screen)) { setCourse(R.daily); clearWrecks(); openAim(true); } }
-function setCourse({ seed, world: w = 0, classic = false, haul = false, practice = null, school = false, top = false }) {
-  const next = school ? S.makeSchool() : practice ? S.makePractice(practice) : haul ? S.makeHaul() : S.makeCourse(seed, w, classic); if (school || practice) next.mood = 0; /* sunshine for a first go */ if (top) { next.look = sceneOn(); next.mood = next.look ? next.mood : SUNNY[seed % SUNNY.length]; }
+function setCourse({ seed, world: w = 0, classic = false, haul = false, top = false }) {
+  const next = haul ? S.makeHaul() : S.makeCourse(seed, w, classic); if (top) { next.look = sceneOn(); next.mood = next.look ? next.mood : SUNNY[seed % SUNNY.length]; }
   const same = course?.key === next.key && course.look === next.look && course.mood === next.mood; if (same) return; course = next; const seen = lookOf(course); world.setCourse(course); dots.material.color.set(seen === 3 || seen === 4 ? '#ef3e2c' : '#ffffff'); makeLabels();
 }
 let dayMemo = null;
@@ -204,8 +204,9 @@ function resume(q = save.round) {
   R = { seed: q.seed, world: w, classic, rival: q.rival, ...(L ? { level: q.level } : {}), ...(q.daily ? { daily: q.daily } : {}), ...(q.haul ? { haul: true } : {}), ...(q.daily || q.haul ? { tally: q.tally || 0, flights: q.flights || [], longest: q.longest || 0 } : {}), ...(q.hits ? { hits: q.hits } : {}), players: q.players.map(p => ({ ...p, build: kit ? { ...kit } : okBuild(p.build) ? p.build : { ...DEFAULT } })) };
   turn = q.turn; if (S.cardDone(me().card)) turn = Math.max(0, nextTurn()); if (q.haul) world.bestAt(save.rec.haul); const T = task(); yaw = q.haul || T?.kind === 'far' ? 0 : T?.kind === 'reach' ? course.far[T.far].a : course.islands[T?.isl ?? 0].a; begin();
 }
-/* The first go. One thing at a time: a flight that's only steering, a flight that's only the dive, then build your own glider, one part at a time.
-   Real beginners found it all too much in one throw. It never touches a round you have saved. */
+/* The first go, all on today's real map so nobody has to get used to a second place.
+   One whole flight over open water: steer, the line snaps, dive. Then a look round the targets and what the rings are worth.
+   Then a throw at one of them, then build your own glider. It never touches a round you have saved. */
 const LESSONS = [
   ['wings', 'Pick your wings', 'They decide how it glides. Tap a few and watch the bars.'],
   ['nose', 'Pick a nose', 'It decides how you land. Rubber bounces. Gum sticks where it hits.'],
@@ -214,12 +215,33 @@ const LESSONS = [
 const tut = () => R?.tut;
 function startTutorial() {
   wanted = null;  Count.mark({ tut: 'begun' });
-  closeModal(); const build = { nose: 'cardboard', wings: 'cardboard', tail: 'balsa' }; setCourse({ school: true }); clearWrecks();
-  R = { seed: 1000, world: 0, classic: false, rival: null, tut: { step: 0, lesson: 0, told: {} /* then flew: true, and the building starts */ }, players: [{ name: 'Practice', card: S.newCard(99), build }] }; turn = 0; yaw = 0; openAim(true);
+  closeModal(); tour = null; setCourse(topToday()); clearWrecks();
+  R = { seed: course.seed, world: 0, classic: false, rival: null, tut: { step: 0, lesson: 0, told: {} /* then flew: true, and the building starts */ }, players: [{ name: 'Practice', card: S.newCard(99), build: { ...S.FIRST } }] }; turn = 0; yaw = S.openWater(course); openAim(true);
 }
-function diveFlight() { const t = tut(); t.step = 1; t.told = {}; setCourse({ practice: me().build }); clearWrecks(); yaw = 0; openAim(true); }
+// Between the two practice flights: what there is to aim at, and what it's worth. The player turns the pages.
+let tour = null;
+function startTour() {
+  tut().step = 1; tut().told = {}; clearWrecks(); const I = S.easyTarget(course), others = course.islands.filter(q => q !== I).sort((a, b) => a.a - b.a); tut().aim = I; openAim(true); document.body.classList.add('touring'); hint('');
+  const pages = [
+    ['Six islands, six targets', 'Land your gliders on them to score points.', { kind: 'all' }],
+    ['The middle is worth most', `This one is ${I.name}. Every island has the same four rings.`, { kind: 'rings', I }],
+    ['Eight gliders a round', 'Your best landing on each island counts. The highest score of the day wins.', { kind: 'sweep', others }],
+  ], page = k => { if (k >= pages.length) return aimLesson(); const [title, text, view] = pages[k]; tour = { ...view, t: 0 }; ringTags(view.kind === 'rings' ? I : null); coach(title, text, k < pages.length - 1 ? 'Next' : 'Let me try'); $('co-ok').onclick = () => { A.sfx.tick(); page(k + 1); }; }; page(0);
+}
+function aimLesson() { const I = tut().aim; coach(null); tour = null; ringTags(null); document.body.classList.remove('touring'); yaw = clamp(I.a + (I.a > 0 ? -0.24 : 0.24), -1, 1); openAim(false); }
+function endTour() { tour = null; ringTags(null); document.body.classList.remove('touring'); }
+// The points, written on the rings themselves.
+function ringTags(I) { $('ringtags').replaceChildren(...(I ? [100, 75, 50, 25].map(n => el('b', { textContent: n })) : [])); }
+function placeRingTags() {
+  const I = tour.I, Z = S.zoneRadii(I.T), at = [0, (Z[0] + Z[1]) / 2, (Z[1] + Z[2]) / 2, (Z[2] + Z[3]) / 2]; [...$('ringtags').children].forEach((e, k) => { const x = I.x + at[k], h = Math.max(0, S.ground(course, x, I.z, time).h); pv.set(x, h + 0.2, I.z).project(camera); e.style.transform = `translate(${(pv.x + 1) / 2 * W}px,${(1 - pv.y) / 2 * H}px) translate(-50%,-50%)`; });
+}
+function tourView(dt) { // where the camera wants to be
+  tour.t += dt; if (tour.kind === 'all') { const a = Math.sin(tour.t * 0.35) * 0.35; wantEye.set(Math.sin(a) * 60, portrait() ? 92 : 70, 78); wantLook.set(Math.sin(a) * -30, 0, -185); return 2.2; }
+  if (tour.kind === 'rings') { const I = tour.I, top = Math.max(0, I.T.h(0, 0, 0)), d = I.T.ring * (portrait() ? 2.9 * Math.max(1, (H / W) * 0.62) : 3.1); wantLook.set(I.x, top, I.z + d * (portrait() ? 0.16 : 0.1)); wantEye.set(I.x, top + d * 0.86, I.z + d * 0.62); return 2.4; }
+  const L = tour.others, f = tour.t * 0.4 % L.length, k = Math.floor(f), m = f - k, e = m * m * (3 - 2 * m), A1 = L[k], B1 = L[(k + 1) % L.length], x = lerp(A1.x, B1.x, e), z = lerp(A1.z, B1.z, e); wantLook.set(x, 12, z); wantEye.set(x * 0.72, 46, z + 66); return 2.4;
+}
 function buildFirst() { tut().lesson = 0; slot = LESSONS[0][0]; openShop(); }
-function endTutorial() { save.taught = 1; if (R?.tut) { delete R.tut; R.taught = 1; } document.body.classList.remove('tut'); coach(null); store(); }
+function endTutorial() { endTour(); save.taught = 1; if (R?.tut) { delete R.tut; R.taught = 1; } document.body.classList.remove('tut'); coach(null); store(); }
 function skipTutorial() { Count.mark({ tut: 'skipped' }); endTutorial(); afterTutorial(); }
 function afterTutorial() { const go = wanted; wanted = null; if (go) go(); else openTitle(); }
 // The big button in the workshop steps through the lessons first.
@@ -233,25 +255,22 @@ function coach(title, text, button) {
 }
 let holding = false, cueAt = 0;
 function tutorFlight() { // called every frame of a tutorial flight
-  const t = tut().told, touch = !mouse(), n = S.makeSchool().sky.balloons.length; if (holding || t.now) return;
-  if (!tut().step) { // steering, and nothing else
+  const t = tut().told, touch = !mouse(), tap = touch ? 'Tap anywhere to dive.' : 'Click to dive.'; if (holding || t.now) return;
+  if (!tut().step) { // one whole flight, with nothing to aim at
     if (sim.onThread) {
-      if (!t.steer && sim.age > 0.5) { t.steer = 1; coach('Steer now!', touch ? 'Drag anywhere. Try left, then right.' : 'Move the mouse. Try left, then right.'); }
-      if (t.steer === 1) { t.used = (t.used || 0) + (Math.abs(input.x) > 0.25 ? sim.age - t.at : 0); if (t.used > 0.9 || sim.age > 9) { t.steer = 2; S.hangBalloons(sim); coach('Hit the balloons!'); } } t.at = sim.age; if (t.steer === 2 && sim.pops) { t.steer = 3; coach(null); } /* the balloons wait until steering makes sense */
-    } else { t.end = 1; coach(sim.pops ? `${sim.pops} of ${n} balloons!` : 'That’s steering!', 'When the red line runs out, it snaps, and you can’t steer any more. That happens every time.', 'Next: landing'); $('co-ok').onclick = () => { coach(null); sim = null; diveFlight(); }; }
+      if (!t.steer && sim.age > 0.4) { t.steer = 1; coach('Steer now!', touch ? 'Drag anywhere. Try left, then right.' : 'Move the mouse. Try left, then right.'); }
+      else if (!t.line && sim.threadLeft < sim.threadMax * 0.36) { t.line = 1; coach('Your line is running out', 'When the red line ends, it snaps, and you can’t steer any more.', 'OK'); }
+    } else { if (t.snap === undefined) { t.snap = sim.age; coach(null); } if (!sim.diving && (sim.age - t.snap > 1.1 || sim.y < 9)) { t.now = true; coach('Now dive!', `${tap} You get one dive each flight.`); A.sfx.ring(); } }
     return;
   }
-  if (sim.onThread) return;
-  if (!t.snap && !sim.diving) { t.snap = 1; coach('The line snapped!', `No more steering. You get one dive. ${touch ? 'Tap anywhere to dive, or drag to look around.' : 'Click to dive, or drag to look around.'}`, 'Got it'); }
-  else if (sim.phase === 'fly' && !sim.diving && time - cueAt > 0.05) { // look ahead: would a dive right now land well? If so, everything waits for it
-    cueAt = time; const g = { ...sim, hits: { ...sim.hits }, events: [], result: null }; S.dive(g); for (let i = 0; i < 700 && g.phase !== 'rest'; i++) S.step(g, { x: 0, y: 0 }, DT);
-    if (g.result?.island === 0 && g.result.points >= 50) { t.now = true; coach(touch ? 'Tap to dive!' : 'Click to dive!', touch ? 'Anywhere on the screen. Take your time.' : 'Anywhere. Take your time.'); A.sfx.ring(); }
-  }
+  if (sim.onThread) { if (!t.steer && sim.age > 0.4) { t.steer = 1; coach('Steer to the target', 'Follow the light.'); } return; }
+  if (!t.snap) { t.snap = 1; coach(null); }
+  if (sim.phase === 'fly' && !sim.diving && time - cueAt > 0.05) { cueAt = time; if (S.divePoints(sim, tut().aim) >= 50) { t.now = true; coach(touch ? 'Tap to dive!' : 'Click to dive!', 'You’re right over the target.'); A.sfx.ring(); } } // everything waits for the tap
 }
 // What stage of the flight you're in, always on show.
 let stageNow = '';
 function stage() {
-  const s0 = !sim || sim.phase !== 'fly' || (tut() && !tut().step && !sim.onThread) || holding ? '' : steerable() ? 'steer' : sim.diving ? '' : 'glide', lean = save.tilt && Look.working(), k = s0 + holding + (lean ? 'l' : '') + lastType + (save.thrown < 12 ? 'n' : ''); if (k === stageNow) return; stageNow = k; const e = $('stage'); e.className = s0; e.hidden = !s0; if (!s0) return;
+  const s0 = !sim || sim.phase !== 'fly' || holding ? '' : steerable() ? 'steer' : sim.diving ? '' : 'glide', lean = save.tilt && Look.working(), k = s0 + holding + (lean ? 'l' : '') + lastType + (save.thrown < 12 ? 'n' : ''); if (k === stageNow) return; stageNow = k; const e = $('stage'); e.className = s0; e.hidden = !s0; if (!s0) return;
   e.textContent = s0 === 'steer' ? `Steer now${save.thrown >= 12 ? '' : lean ? ': lean your phone' : mouse() ? ': move the mouse' : ': drag anywhere'}` : mouse() ? 'Click to dive, drag to look around' : 'Tap anywhere to dive, drag to look around';
 }
 function startLevel(w, n) {
@@ -311,15 +330,15 @@ function drawShop() {
 /* ---------- slingshot ---------- */
 
 function openAim(newOne) {
-  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('looks').textContent = isTop() ? 'Pilot & scenery' : 'Change pilot'; $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; $('skip').hidden = !tut(); const point = !tut() && !lent() && !R.party && !save.pointed; $('aimbar').classList.toggle('pointing', point); document.body.classList.toggle('tut', !!tut()); if (R.party) partyMarks();
-  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', tut().step ? 'This time, land on the target.' : 'First, let’s try steering.'] : taskText(); $('task').hidden = !says || (isTop() && !!me().card.used); if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ...(isTop() && point ? [] : [` ${says[1]}`])); drawTops(point); if (isTop() && !point) findTops();
+  lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('looks').textContent = isTop() ? 'Pilot & scenery' : 'Change pilot'; $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; $('skip').hidden = !tut(); const point = !tut() && !lent() && !R.party && !save.pointed; $('aimbar').classList.toggle('pointing', point); document.body.classList.toggle('tut', !!tut()); document.body.classList.toggle('firstgo', !!tut() && !tut().step); if (R.party) partyMarks();
+  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', tut().step ? `Slide sideways to line up with ${tut().aim.name}.` : 'Any direction. Just see how it flies.'] : taskText(); $('task').hidden = !says || (isTop() && !!me().card.used); if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ...(isTop() && point ? [] : [` ${says[1]}`])); drawTops(point); if (isTop() && !point) findTops();
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
   if (point) { const a = $('rebuild').getBoundingClientRect(), b = $('point').getBoundingClientRect(); $('point').style.setProperty('--x', `${Math.round(a.left + a.width / 2 - b.left)}px`); }
   hint(save.thrown < 2 && !tut() && !point ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
 }
 function fire() {
-  if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; }
-  sim = S.launch(me().build, course, round(), yaw, pull, time); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
+  const aim = tut()?.step ? tut().aim : null; if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; if (aim) yaw = clamp(yaw, aim.a - 0.2, aim.a + 0.2); }
+  sim = S.launch(me().build, course, round(), yaw, pull, time); if (aim) S.help(sim, aim); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
   thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; if ($('aimbar').classList.contains('pointing')) save.pointed = 1; Count.mark({ throws: 1, mode: R.tut || R.taught ? 'tutorial' : R.level ? 'levels' : isTop() ? 'top' : R.daily ? 'daily' : R.haul ? 'haul' : R.online ? 'online' : R.party || R.players.length > 1 ? 'party' : 'practice' }); lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
   hover = null; $('hand').className = ''; show('fly'); $('act').textContent = 'Cut the line early'; $('act').className = ''; $('act').style.visibility = tut() ? 'hidden' : ''; $('spool').style.visibility = 'visible';
   glider.frog.mood('calm'); if (tut()) hint(''); else hint(''); acc = 0;
@@ -331,7 +350,7 @@ function act() { if (screen !== 'fly' || !sim || holding) return; if (sim.onThre
 const threadFrom = rig.clone(); let cut = false, trip = {};
 const steerable = () => !!sim && (sim.onThread || (sim.p.power === 'carpet' && sim.phase === 'fly' && !sim.diving));
 const diveReady = () => { $('act').textContent = 'Dive!'; $('act').className = 'dive'; $('act').style.visibility = ''; $('spool').style.visibility = 'hidden'; };
-const POPS = { boost: 'Boost!', lift: 'Updraft!', thread: 'New line!', star: `+${S.STAR_BONUS}!` } /* in steering school a balloon just counts */, MIDAIR = ['snap', 'bird', 'pop', 'reborn'];
+const POPS = { boost: 'Boost!', lift: 'Updraft!', thread: 'New line!', star: `+${S.STAR_BONUS}!` }, MIDAIR = ['snap', 'bird', 'pop', 'reborn'];
 const rnd = k => (Math.random() - 0.5) * k;
 const burst = (n, o) => world.fx.emit(n, i => ({ x: sim.x + rnd(0.6), y: sim.y + 0.2, z: sim.z + rnd(0.6), ...o(i) }));
 const CONF = ['#ef3e2c', '#ffd23f', '#2aa7a0', '#ffffff', '#ff7fb6'];
@@ -343,7 +362,7 @@ function react(e) {
   if (k === 'dive') { glider.frog.mood('dive'); hint(''); }
   if (k === 'bird') { world.hitSky('bird', e.i, sim.vx, sim.vz); shout(sim.birds > 1 ? `Bird ×${sim.birds}` : `Bird! +${S.BIRD_POINTS}`); shake = 0.12; }
   if (k === 'pop') {
-    world.hitSky('pop', e.i, sim.vx, sim.vz); shout(course.school ? `${sim.pops} of ${course.sky.balloons.length}!` : POPS[e.kind]); shake = 0.3; if (!calm && e.kind !== 'star') fov += 12;
+    world.hitSky('pop', e.i, sim.vx, sim.vz); shout(POPS[e.kind]); shake = 0.3; if (!calm && e.kind !== 'star') fov += 12;
     if (e.kind === 'thread') { if (cut) { cut = false; Look.recentre(); lookX = lookY = 0; thread.pts.length = 0; threadFrom.set(sim.x, sim.y, sim.z); thread.fadeTo(1); } if (ptr) { ptr.x = ptr.nx ?? ptr.x; ptr.y = ptr.ny ?? ptr.y; ptr.look = false; } input = { x: 0, y: 0 }; $('act').textContent = 'Cut the line early'; $('act').className = ''; $('act').style.visibility = tut() ? 'hidden' : ''; $('spool').style.visibility = 'visible'; glider.frog.mood('calm'); if ((save.told ||= 0) < 3) { save.told++; hint('You’re back on a line. Steer!'); } }
     else if (!sim.onThread && !sim.diving) { diveReady(); glider.frog.mood('panic'); }
   }
@@ -375,7 +394,7 @@ function settle(r) {
   $('rhead').textContent = gain > 0 ? `+${gain} ${head}` : head; $('rtext').textContent = text; const chip = $('rchip'); chip.hidden = !ringed || !counts; if (ringed) { chip.textContent = ringed[0]; chip.style.background = ringed[1]; chip.style.color = ringed[2]; } $('rnews').replaceChildren(...news.map(n => el('span', { textContent: n }))); if (news.length) setTimeout(() => A.sfx.perfect(), 900); keep(); hud();
   if (S.cardDone(c) && R.players.length === 1) $('rnext').textContent = L ? 'See your stars' : run ? 'See how you did' : 'See your score';
   else { const n = nextTurn(); $('rnext').textContent = n < 0 ? 'See the scores' : n === turn ? 'Throw again' : `Pass to ${R.players[n].name}`; }
-  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); if (tut()) { coach(null); $('rbuild').hidden = true; if (r.points > 0 || c.used >= 3) { tut().flew = true; $('rnext').textContent = 'Build my own'; $('rnews').replaceChildren(el('span', { textContent: 'That’s how you fly. Now build your own glider.' })); } else $('rnews').prepend(el('span', { textContent: 'Everyone misses at first. Have another go!' })); } setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
+  $('rbuild').hidden = nextTurn() < 0 || lent(); if (R.party) partySettle(r, flown, news); if (tut()) { coach(null); $('rbuild').hidden = true; if (!tut().step) { const ok = sim.diving || trip.dived || c.used >= 3; tut().seen = ok; chip.hidden = true; $('rhead').textContent = ok ? 'That’s a flight!' : 'Nearly!'; $('rtext').textContent = ok ? 'Steer while the line lasts, then one dive. That’s all the controls there are.' : 'You came down before the dive. Have another go.'; $('rnews').replaceChildren(); $('rnext').textContent = ok ? 'So what do I aim for?' : 'Throw again'; } else if (r.points > 0 || c.used >= 5) { tut().flew = true; $('rnext').textContent = 'Build my own'; $('rnews').replaceChildren(el('span', { textContent: 'That’s how you fly. Now build your own glider.' })); } else $('rnews').prepend(el('span', { textContent: 'Everyone misses at first. Have another go!' })); } setTimeout(() => { if (screen === 'fly') { show('result'); } }, r.grade === 'bull' || r.grade === 'far' ? 1500 : 950);
 }
 // Move a level's goal along, and pay out any star not won before.
 let owed = 0;
@@ -423,7 +442,7 @@ function record(r, gain, flown) {
 const share = () => B.push(save.rec);
 function nextTurn() { const n = R.players.length; for (let i = 1; i <= n; i++) { const k = (turn + i) % n; if (!S.cardDone(R.players[k].card)) return k; } return -1; }
 function advance(rebuild) {
-  if (tut()?.flew) return buildFirst(); if (R.taught) return afterTutorial();
+  if (tut()?.flew) return buildFirst(); if (tut()?.seen && !tut().step) return startTour(); if (tut()) tut().told = {}; if (R.taught) return afterTutorial();
   if (R.party) return partyGo();
   const n = nextTurn(); if (n < 0) return finish(); const changed = n !== turn; turn = n; keep();
   if (rebuild) openShop(); else openAim(true);
@@ -492,7 +511,7 @@ function challenge() {
 /* ---------- title and dialogs ---------- */
 
 function openTitle() {
-  if (tut()) endTutorial(); document.body.classList.remove('tut'); coach(null); $('hand').className = ''; leaveRoam(); grown = 1; stopWaiting(); R = null; turn = 0; sim = null; setCourse(topToday()); clearWrecks(); newGlider(true); show('title'); world.streaks(0.5); drawTitle();
+  endTour();  if (tut()) endTutorial(); document.body.classList.remove('tut'); coach(null); $('hand').className = ''; leaveRoam(); grown = 1; stopWaiting(); R = null; turn = 0; sim = null; setCourse(topToday()); clearWrecks(); newGlider(true); show('title'); world.streaks(0.5); drawTitle();
 }
 const upNext = () => (save.round?.level ? [save.round.level.w, save.round.level.n] : nextUp());
 // Also runs when saved progress arrives from the scores service.
@@ -1045,7 +1064,7 @@ function makeLabels() { labels = [...course.islands, ...course.far].map(I => { c
 function labelText() { for (const l of labels) { const b = l.I.T ? me().card.best[l.I.i] : 0; l.e.className = l.I.T ? 'lab s' + b : 'lab' + (save.planes[planeKey(l.I.far)] ? ' s50' : ''); l.b = b; l.tag = null; } }
 const pv = V(0, 0, 0), HI = { sandbar: 12, whale: 13, mesa: 30, arch: 23, volcano: 33, lighthouse: 32, duck: 19, needle: 33, gap: 33, bowl: 21, mill: 33, ship: 33 };
 function placeLabels() {
-  const vis = R && (screen === 'aim' || (screen === 'fly' && sim && sim.phase === 'fly'));
+  const vis = R && !document.body.classList.contains('firstgo') && (!tour || tour.kind === 'all') && (screen === 'aim' || (screen === 'fly' && sim && sim.phase === 'fly'));
   const list = [];
   for (const l of labels) {
     const [x, z] = l.I.T ? S.targetCentre(l.I, time) : [l.I.x, l.I.z], o = sim && screen === 'fly' ? sim : rig, d = Math.hypot(x - o.x, z - o.z); pv.set(x, l.I.T ? HI[l.I.type] : 22, z).project(camera);
@@ -1096,7 +1115,8 @@ function settleRot(dt, k) { const e = 1 - Math.exp(-dt * k); glider.rotation.x =
 
 function shoot(dt) {
   let stiff = 6, wantFov = portrait() ? 64 : 50, wl = 0, wx = 0; const land = !portrait() && H < 600;
-  if (screen === 'title' || !R) { const a = titleA + (portrait() ? 0.45 : 0.5); wantEye.copy(glider.position).add(tmp.set(Math.sin(titleA) * 4.6 + Math.cos(titleA) * 5.6, 1.5, Math.cos(titleA) * 4.6 - Math.sin(titleA) * 5.6)); wantLook.copy(glider.position); stiff = 60; wl = portrait() ? -0.01 : land ? 0.2 : 0; wantFov = portrait() ? 58 : 46; }
+  if (tour && R) { stiff = tourView(dt); wl = portrait() ? 0.12 : 0; wx = portrait() ? 0 : 0.2; wantFov = portrait() ? 62 : 48; }
+  else if (screen === 'title' || !R) { const a = titleA + (portrait() ? 0.45 : 0.5); wantEye.copy(glider.position).add(tmp.set(Math.sin(titleA) * 4.6 + Math.cos(titleA) * 5.6, 1.5, Math.cos(titleA) * 4.6 - Math.sin(titleA) * 5.6)); wantLook.copy(glider.position); stiff = 60; wl = portrait() ? -0.01 : land ? 0.2 : 0; wantFov = portrait() ? 58 : 46; }
   else if (screen === 'shop') { const d = portrait() ? 6.6 + Math.max(0, sheet - 0.2) * 24 : 6; fwd(yaw); wantEye.set(rig.x - tmp.x * d, rig.y + 2.9, rig.z - tmp.z * d); wantLook.set(rig.x, rig.y + 1.55, rig.z); wl = land ? 0 : sheet; wx = land ? 0.24 : 0; }
   else if (screen === 'aim' || (screen === 'wait' && !sim)) { fwd(yaw); const d = 10 + pull * 4.4; wantEye.set(rig.x - tmp.x * d, rig.y + 4.1 + pull * 0.7, rig.z - tmp.z * d); wantLook.set(rig.x + tmp.x * 40, rig.y - 2.5, rig.z + tmp.z * 40); stiff = 11; wantFov += pull * 5; wl = portrait() ? 0.17 : 0.04; }
   else if (screen === 'done') { orbit += dt * 0.1; wantEye.set(Math.sin(orbit) * 90, 62, -150 + Math.cos(orbit) * 150); wantLook.set(0, 8, -165); stiff = 1.6; wl = portrait() ? 0.26 : 0; }
@@ -1116,7 +1136,7 @@ function shoot(dt) {
   const h = S.ground(course, wantEye.x, wantEye.z, time).h; wantEye.y = Math.max(wantEye.y, Math.max(h, 0) + 1.4);
   const k = 1 - Math.exp(-dt * stiff); eye.lerp(wantEye, k); look.lerp(wantLook, k); fov = lerp(fov, wantFov, 1 - Math.exp(-dt * 4)); lift = lerp(lift, wl, 1 - Math.exp(-dt * 6)); liftX = lerp(liftX, wx, 1 - Math.exp(-dt * 6));
   camera.position.copy(eye); camera.lookAt(look); shake *= Math.exp(-dt * 7); if (shake > 0.01) { camera.position.x += rnd(shake); camera.position.y += rnd(shake); }
-  camera.fov = fov; camera.setViewOffset(W, H, liftX * W, lift * H, W, H); camera.updateMatrixWorld();
+  camera.fov = fov; camera.setViewOffset(W, H, liftX * W, lift * H, W, H); camera.updateMatrixWorld(); if (tour?.kind === 'rings') placeRingTags();
 }
 
 function ribbons() {
@@ -1146,7 +1166,7 @@ const leanDot = t => { const q = $('stick'), k = RAD * 0.8; q.classList.add('on'
 function frame(real) {
   let dt = real; if (slowmo > 0) { slowmo -= real; dt = real * 0.22; }
   if (!$('modal').hidden && screen === 'fly') dt = 0;
-  if (tut() && screen === 'fly' && sim && sim.phase !== 'rest') { tutorFlight(); if (holding) dt = 0; else if (tut().told.now && !sim.diving) dt = 0; else if (!tut().step) dt *= tut().told.steer === 1 ? 0.45 : 0.75; else if (!sim.diving) dt *= 0.6; else if (tut().told.now) { tut().told.now = false; coach(null); } }
+  if (tut() && screen === 'fly' && sim && sim.phase !== 'rest') { tutorFlight(); if (holding) dt = 0; else if (tut().told.now && !sim.diving) dt = 0; else if (!sim.diving) dt *= !sim.onThread ? 0.7 : !tut().step && tut().told.steer && !tut().told.line ? 0.26 : 0.5; /* slowest while they find the controls */ else if (tut().told.now) { tut().told.now = false; coach(null); } }
   if (screen === 'fly') stage();
   if (screen === 'roam') { roamFrame(dt, real); return paint(real); }
   if (sim && sim.phase !== 'rest' && screen === 'fly') {
@@ -1164,12 +1184,12 @@ function frame(real) {
   pose(dt); shoot(real || 0.001); floatBadge(); glider.getWorldPosition(focus); if (screen === 'done') focus.set(0, 5, -165); else if (sim && screen === 'fly') focus.y *= 0.6;
   world.update(time, dt, camera, focus); if (course) sock.blow(gust(), time); if (course.swirl) world.setWind(gust());
   ribbons(); preview(); shadowDisc(); placeLabels();
-  const T0 = R && task(); for (const t of world.targets) t.beam.material.uniforms.o.value = R && screen !== 'done' ? (R.party ? (partyBeam(t.I.i) ? 1 : 0) : me().card.best[t.I.i] === 100 || (T0 && T0.kind !== 'score' && T0.isl !== t.I.i) ? 0 : screen === 'result' ? 0.2 : 1) : 0;
+  const T0 = R && task(); for (const t of world.targets) t.beam.material.uniforms.o.value = R && screen !== 'done' ? (tut() ? (tut().step && (tour ? tour.kind !== 'rings' : tut().aim === t.I) ? 1 : 0) : R.party ? (partyBeam(t.I.i) ? 1 : 0) : me().card.best[t.I.i] === 100 || (T0 && T0.kind !== 'score' && T0.isl !== t.I.i) ? 0 : screen === 'result' ? 0.2 : 1) : 0;
   if (sim && (screen === 'fly' || screen === 'result')) {
     const d = Math.round(Math.hypot(sim.x - rig.x, sim.z - rig.z)), best = R.haul ? save.rec.haul : isTop() ? save.rec.tLong : R.daily?.kind === 'far' ? save.rec.tChal : save.rec.far; if (meter !== d) { meter = d; $('dnow').textContent = `${d} m`; }
     if (screen === 'fly' && sim.phase !== 'rest') {
       if (!beaten && best > 0 && d > best && R.players.length === 1) { beaten = true; if (best > 100) { shout('New record!'); A.sfx.ring(); } }
-      const t = beaten ? (isTop() || R.daily?.kind === 'far' ? 'Your longest today' : 'Longest flight yet') : best && R.players.length === 1 ? `Best ${best} m` : ''; if (meterNote !== t) $('dbest').textContent = meterNote = t; $('dist').className = beaten ? 'record' : '';
+      const t = tut() ? '' : beaten ? (isTop() || R.daily?.kind === 'far' ? 'Your longest today' : 'Longest flight yet') : best && R.players.length === 1 ? `Best ${best} m` : ''; if (meterNote !== t) $('dbest').textContent = meterNote = t; $('dist').className = beaten && !tut() ? 'record' : '';
     }
   }
   for (const g of parked) g.visible = g.position.distanceTo(camera.position) < 300;
