@@ -44,6 +44,10 @@ if (!Array.isArray(save.rec.owned)) save.rec.owned = S.earlierUnlocks(save.rec.c
 if (save.thrown && !save.rec.owned.includes('pilot:frog')) { save.rec.owned.push('pilot:frog'); if (!known.pilot) save.pilot = 'frog'; }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 A.mute(save.mute);
+// Up and down work like a flight stick unless they've said otherwise. Anyone who played before that became normal is told once.
+const inverted = () => save.invert !== false;
+save.flipTold ??= save.thrown > 0 && save.invert === undefined ? 0 : 1;
+function flipNote() { if (save.flipTold) return ''; save.flipTold = 1; store(); return 'New: pull down to climb, push up to dive. You can swap it back in the menu.'; }
 
 /* ---------- renderer ---------- */
 
@@ -333,10 +337,10 @@ function drawShop() {
 
 function openAim(newOne) {
   lookX = lookY = 0; $('aimtilt').textContent = tiltText(); $('aimtilt').hidden = !touchy; $('rebuild').hidden = lent(); $('looks').hidden = !!R.party || !!tut(); $('looks').textContent = isTop() ? 'Pilot & scenery' : 'Change pilot'; $('hand').className = tut() ? 'on' : ''; if (tut()) $('rebuild').hidden = true; $('skip').hidden = !tut(); const point = !tut() && !lent() && !R.party && !save.pointed; $('aimbar').classList.toggle('pointing', point); document.body.classList.toggle('tut', !!tut()); document.body.classList.toggle('firstgo', !!tut() && !tut().step); if (R.party) partyMarks();
-  const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Land on the gold island. No wind, no rush.'] : taskText(); $('task').hidden = !says || (isTop() && !!me().card.used); if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ...(isTop() && point ? [] : [` ${says[1]}`])); drawTops(point); if (isTop() && !point) findTops();
+  let told = false; const says = tut() ? [mouse() ? 'Pull back with the mouse, then let go' : 'Drag down, then let go', 'Land on the gold island. No wind, no rush.'] : isTop() && !point && flipNote() ? (told = true, ['Steering has changed', 'Pull down to climb, push up to dive. You can swap it back in the menu.']) : taskText(); $('task').hidden = !says || (isTop() && !!me().card.used && !told); if (says) $('task').replaceChildren(el('b', { textContent: says[0] }), ...(isTop() && point ? [] : [` ${says[1]}`])); drawTops(point); if (isTop() && !point) findTops();
   show('aim'); if (newOne || !glider || wrecks.includes(glider)) newGlider(); pull = 0; sim = null; hud(); world.streaks(1);
   if (point) { const a = $('rebuild').getBoundingClientRect(), b = $('point').getBoundingClientRect(); $('point').style.setProperty('--x', `${Math.round(a.left + a.width / 2 - b.left)}px`); }
-  hint(save.thrown < 2 && !tut() && !point ? 'Drag down to stretch, sideways to aim. Let go to fire.' : '');
+  hint(tut() || told ? '' : (!isTop() && flipNote()) || (save.thrown < 2 && !point ? 'Drag down to stretch, sideways to aim. Let go to fire.' : ''));
 }
 function fire() {
   const aim = tut() ? course.islands[0] : null; if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; if (aim) yaw = clamp(yaw, -0.3, 0.3); }
@@ -716,7 +720,7 @@ function openMove() {
 
 const mouse = () => lastType === 'mouse';
 const HELP = () => [
-  ['Flying', [mouse() ? 'Pull back from the slingshot with the mouse and let go. Then just move the mouse to steer, or use the arrow keys.' : 'Drag down from the slingshot and let go. Then drag anywhere to steer, or turn on tilt.', 'Rather steer like a real plane, where pulling down makes you climb? Turn on Inverted in the menu.', 'You steer until the line runs out. Cut it early and you fly further.', `After it snaps you get one dive: ${mouse() ? 'click, or press Space' : 'tap, or press Dive'}. Drag to look around.`]],
+  ['Flying', [mouse() ? 'Pull back from the slingshot with the mouse and let go. Then just move the mouse to steer, or use the arrow keys.' : 'Drag down from the slingshot and let go. Then drag anywhere to steer, or turn on tilt.', 'Pull down to climb and push up to dive, like a real plane. Rather have it the other way? Turn off Inverted in the menu.', 'You steer until the line runs out. Cut it early and you fly further.', `After it snaps you get one dive: ${mouse() ? 'click, or press Space' : 'tap, or press Dive'}. Drag to look around.`]],
   ['Scoring', ['Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The dark dot shows the spot that counted.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`]],
   ['Extras', ['Balloons: red is speed, green is lift, blue is a fresh line, gold is 100 points. Birds are 20.', 'Reach an island on the horizon and your best plane stays there. Land on its mountaintop to win a special plane.', `In Free Fly, ${mouse() ? 'hold the mouse button to boost and double-click to roll' : 'hold Boost to go faster and double-tap to roll'}. The radar has hunches about secrets.`]],
 ];
@@ -745,8 +749,8 @@ function openTilt(msg) { // shows the phone's own movement, so you can see wheth
   const tick = () => { if (run !== dotRun || $('modal').hidden || !pad.isConnected) return; const t = save.tilt ? Look.steer() : null, q = Look.report(); if (t) dot.style.transform = `translate(${t.x * 52}px,${-t.y * 52}px)`; info.textContent = q.answer ? `Phone says: ${q.answer}. Readings: ${q.count}${q.source ? ` (${q.source})` : ''}.` : ''; requestAnimationFrame(tick); }; tick();
 }
 const touchy = navigator.maxTouchPoints > 0; // tilt is no use on a laptop
-const invertText = () => `Inverted: ${save.invert ? 'on' : 'off'}`;
-const invertButton = id => el('button', { id, textContent: invertText(), onclick: e => { save.invert = !save.invert; if (hover) hover = null; input.x = input.y = 0; store(); e.target.textContent = invertText(); } });
+const invertText = () => `Inverted: ${inverted() ? 'on' : 'off'}`;
+const invertButton = id => el('button', { id, textContent: invertText(), onclick: e => { save.invert = !inverted(); if (hover) hover = null; input.x = input.y = 0; store(); e.target.textContent = invertText(); } });
 const soundButton = id => el('button', { id, textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } });
 function openMenu() {
   modal(el('h2', { textContent: 'Paused' }), el('button', { id: 'm-go', className: 'big', textContent: 'Back to it', onclick: closeModal }),
@@ -913,7 +917,7 @@ function startRoam(seed = 1 + Math.floor(Math.random() * 2e9)) {
   stopWaiting(); R = null; sim = null; course = null; wrecks.forEach(scrap); wrecks = []; parked.forEach(scrap); parked = []; labels = []; $('labels').replaceChildren(); newGlider(); lookX = lookY = dragX = dragY = 0;
   F = Ro.takeOff(seed, save.roam.engine); F.known = { ...save.roam.log }; view = makeRoamView(world, { world: F.world, mood: moodFor(F.world) }); view.sync(F, true); worn = {}; fitEngine(); banked = 0; foundQ = []; foundT = 0; boost = false; chain = 0; camYaw = 0; fov = 60; time = 20;
   for (const q of [sling, sock, thread, dots, drop]) q.visible = false; trails.forEach(t => { t.pts.length = 0; t.visible = true; }); const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); world.streaks(1); world.setWind({ x: 1, z: -1 });
-  show('roam'); shout('Free Fly!'); hint((save.roamed ||= 0) < 3 ? mouse() ? 'Move the mouse to steer. Hold the button to boost. Double-click to roll.' : 'Drag to steer. Hold Boost to go faster. Double-tap to roll.' : ''); save.roamed++; Count.mark({ mode: 'free' }); setTimeout(() => F && hint(''), 7000); eye.set(0, 34, 22); look.set(0, 26, -20); store();
+  show('roam'); shout('Free Fly!'); hint(flipNote() || ((save.roamed ||= 0) < 3 ? mouse() ? 'Move the mouse to steer. Hold the button to boost. Double-click to roll.' : 'Drag to steer. Hold Boost to go faster. Double-tap to roll.' : '')); save.roamed++; Count.mark({ mode: 'free' }); setTimeout(() => F && hint(''), 7000); eye.set(0, 34, 22); look.set(0, 26, -20); store();
 }
 const moodFor = w => Math.floor(Math.random() * S.WORLDS[w].moods);
 function fitEngine() { motor?.removeFromParent(); motor = makeEngine(F.engine); glider.body.add(motor); for (const k in worn) if (worn[k].big) worn[k].visible = true; if (glider.parts?.wings) glider.parts.wings.visible = !motor.big; }
@@ -1015,7 +1019,7 @@ addEventListener('pointermove', e => {
   if (!hover) { if (Math.hypot(dx0, dy0) < 3) return; hoverFrom(); } at0 = { x: e.clientX, y: e.clientY }; let dx = at0.x - hover.x, dy = at0.y - hover.y; const sx = dx < 0 ? hover.l : hover.r, sy = dy < 0 ? hover.u : hover.d; if (Math.abs(dx) > sx) { hover.x = at0.x - Math.sign(dx) * sx; dx = Math.sign(dx) * sx; } if (Math.abs(dy) > sy) { hover.y = at0.y - Math.sign(dy) * sy; dy = Math.sign(dy) * sy; }
   hover.ix = dx / sx; hover.iy = climb(-dy / sy); const q = $('stick'); q.classList.add('on'); q.style.transform = `translate(${hover.x}px,${hover.y}px)`; q.firstElementChild.style.transform = `translate(${hover.ix * RAD * 0.8}px,${(dy / sy) * RAD * 0.8}px)`;
 });
-const climb = v => (save.invert ? -v : v); // inverted, like a flight stick: pull down to go up. Tilting already works that way, so it's left alone.
+const climb = v => (inverted() ? -v : v); // like a flight stick: pull down to go up. Tilting already works that way, so it's left alone.
 const soften = v => Math.sign(v) * Math.max(0, Math.abs(v) - 0.06) / 0.94; // a little rest in the middle
 canvas.addEventListener('pointerdown', e => {
   A.wake(); lastType = e.pointerType; if (e.pointerType === 'mouse' && flying()) { if (screen === 'roam') { boost = true; const t = performance.now(); if (t - clickAt < 320) Ro.roll(F); clickAt = t; try { canvas.setPointerCapture(e.pointerId); } catch {} } return; }
