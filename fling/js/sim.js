@@ -473,13 +473,15 @@ export function makeHaul() {
 export const FIRST = { nose: 'cardboard', wings: 'balsa', tail: 'balsa' };
 // The widest stretch of open water to throw a first flight over, with nothing to aim at.
 export function openWater(c) {
-  let best = 0, room = -1; for (let a = -0.6; a <= 0.6; a += 0.02) { const gap = Math.min(9, ...c.islands.filter(I => I.d < 300).map(I => Math.abs(Math.sin(a - I.a)) * I.d - I.T.R * 0.6)); const r = gap - Math.abs(a) * 4; if (r > room) { room = r; best = a; } } return best;
+  let best = 0, room = -1; for (let a = -0.6; a <= 0.6; a += 0.02) { const gap = Math.min(24, ...c.islands.filter(I => I.d < 360).map(I => Math.abs(Math.sin(a - I.a)) * I.d - I.T.R * 0.8)); const r = gap - Math.abs(a) * 4; if (r > room) { room = r; best = a; } } return best;
 }
 // A friendly island to land a first dive on: still, and with rings you can see. Plain ones first, then whatever is closest.
 const PLAIN_FIRST = ['sandbar', 'bowl', 'volcano', 'mesa', 'gap', 'lighthouse', 'arch', 'needle', 'mill'];
 export const easyTarget = c => c.islands.filter(I => !I.T.moving).sort((p, q) => PLAIN_FIRST.indexOf(p.type) - PLAIN_FIRST.indexOf(q.type) || p.d - q.d)[0];
 // The lesson's quiet help: the glider lines itself up, keeps its height until the dive, and its line snaps with room to spare.
 export function help(s, I) { s.aid = I; s.aidY = Math.max(0, I.T.h(0, 0, 0)) + 17; s.threadLeft = s.threadMax = Math.min(s.p.thread, Math.max(55, I.d * 0.55)); return s; }
+// The very first flight: real speed, a longer line so there's time to play with the steering, and it won't sink early.
+export function roomToPlay(s) { s.aidY = 27; s.calm = true; s.threadLeft = s.threadMax = 275; return s; }
 // What a dive right now would score on that island.
 export function divePoints(s, I) { const g = { ...s, hits: { ...s.hits }, events: [], result: null }; dive(g); for (let k = 0; k < 420 && g.phase !== 'rest'; k++) step(g, { x: 0, y: 0 }, 1 / 60); return g.result?.island === I.i ? g.result.points : 0; }
 
@@ -585,7 +587,7 @@ function meet(s) {
   for (let i = 0; i < balloons.length; i++) {
     const b = balloons[i]; if (Math.abs(b.x - s.x) > 8 || Math.abs(b.z - s.z) > 8 || s.hits['p' + i]) continue;
     const [x, y, z] = balloonAt(b, s.t); if ((x - s.x) ** 2 + ((y - s.y) * 0.85) ** 2 + (z - s.z) ** 2 > 33) continue;
-    s.hits = { ...s.hits, ['p' + i]: 1 }; s.pops++;
+    s.hits = { ...s.hits, ['p' + i]: 1 }; s.pops++; if (s.calm) { s.events.push({ type: 'pop', kind: b.kind, i }); continue; } // in the first lesson a balloon is only a pop
     if (b.kind === 'boost') s.v += 15;
     else if (b.kind === 'lift') { s.v += 7; s.gamma = Math.max(s.gamma, 0.62); s.diving = false; }
     else if (b.kind === 'thread') { s.threadLeft = s.onThread ? s.threadLeft + NEW_THREAD : NEW_THREAD; s.threadMax = Math.max(s.threadLeft, NEW_THREAD); s.onThread = true; s.diving = false; if (s.course.haul) { s.v += HAUL.push; s.gamma = Math.max(s.gamma, 0.12); } }
@@ -629,7 +631,7 @@ function fly(s, input, dt) {
   s.gamma = clamp(s.gamma + ((L * Math.cos(s.bank) - g * cg) / s.v) * dt, -1.4, 1.25);
   s.yaw += ((L * Math.sin(s.bank)) / (s.v * Math.max(0.3, cg))) * dt;
 
-  if (s.aid && !s.diving && s.age > 0.9) { s.v = Math.max(s.v, 20); s.gamma += (clamp((s.aidY - s.y) * 0.05 + input.y * 0.12, -0.35, 0.45) - s.gamma) * Math.min(1, dt * 9); }
+  if (s.aidY && !s.diving && s.age > 0.9 && (s.aid || s.onThread)) { s.v = Math.max(s.v, 20); s.gamma += (clamp((s.aidY - s.y) * 0.05 + input.y * (s.aid ? 0.12 : 0.4), -0.35, 0.45) - s.gamma) * Math.min(1, dt * 9); }
   if (s.aid && s.age > 0.8) { // in a first lesson, the island helps you stay lined up
     const I = s.aid; if (Math.hypot(I.x - s.x, I.z - s.z) > 8 && (I.x - s.x) * Math.sin(s.yaw) - (I.z - s.z) * Math.cos(s.yaw) > 0) { const e = Math.atan2(I.x - s.x, s.z - I.z) - s.yaw; s.yaw += clamp(Math.atan2(Math.sin(e), Math.cos(e)), -0.5, 0.5) * Math.min(1, dt * (s.onThread ? 0.9 : 2.6)); }
   }

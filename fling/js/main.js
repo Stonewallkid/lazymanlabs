@@ -259,7 +259,7 @@ function tutorFlight() { // called every frame of a tutorial flight
   if (!tut().step) { // one whole flight, with nothing to aim at
     if (sim.onThread) {
       if (!t.steer && sim.age > 0.4) { t.steer = 1; coach('Steer now!', touch ? 'Drag anywhere. Try left, then right.' : 'Move the mouse. Try left, then right.'); }
-      else if (!t.line && sim.threadLeft < sim.threadMax * 0.36) { t.line = 1; coach('Your line is running out', 'When the red line ends, it snaps, and you can’t steer any more.', 'OK'); }
+      else if (!t.line && sim.threadLeft < 42) { t.line = 1; coach('Your line is running out', 'When the red line ends, it snaps, and you can’t steer any more.', 'OK'); }
     } else { if (t.snap === undefined) { t.snap = sim.age; coach(null); } if (!sim.diving && (sim.age - t.snap > 1.1 || sim.y < 9)) { t.now = true; coach('Now dive!', `${tap} You get one dive each flight.`); A.sfx.ring(); } }
     return;
   }
@@ -338,7 +338,7 @@ function openAim(newOne) {
 }
 function fire() {
   const aim = tut()?.step ? tut().aim : null; if (tut()) { if (pull < S.LEAST_PULL) { pull = 0; shout('Pull further!'); return; } pull = 1; if (aim) yaw = clamp(yaw, aim.a - 0.2, aim.a + 0.2); }
-  sim = S.launch(me().build, course, round(), yaw, pull, time); if (aim) S.help(sim, aim); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
+  sim = S.launch(me().build, course, round(), yaw, pull, time); if (aim) S.help(sim, aim); else if (tut()) S.roomToPlay(sim); recoil = 1; shake = calm ? 0 : 0.5; A.sfx.launch(pull);
   thread.pts.length = 0; thread.fadeTo(1); trails.forEach(t => (t.pts.length = 0)); input = { x: 0, y: 0 }; camYaw = yaw; slowmo = 0; save.thrown++; if ($('aimbar').classList.contains('pointing')) save.pointed = 1; Count.mark({ throws: 1, mode: R.tut || R.taught ? 'tutorial' : R.level ? 'levels' : isTop() ? 'top' : R.daily ? 'daily' : R.haul ? 'haul' : R.online ? 'online' : R.party || R.players.length > 1 ? 'party' : 'practice' }); lookX = lookY = dragX = dragY = 0; beaten = false; Look.recentre(); path.length = 0; world.mark(-1, null); if (R.party) partyMarks(); world.resetSky(); threadFrom.copy(rig); cut = false; trip = { kinds: {}, threads: 0, dived: false, mill: false, cutAt: 99 }; const tl = TRAIL_LOOK[save.trail] || TRAIL_LOOK.white; trails[0].look(tl.a, tl.w); trails[1].look(tl.b, tl.w); puffs = 0;
   hover = null; $('hand').className = ''; show('fly'); $('act').textContent = 'Cut the line early'; $('act').className = ''; $('act').style.visibility = tut() ? 'hidden' : ''; $('spool').style.visibility = 'visible';
   glider.frog.mood('calm'); if (tut()) hint(''); else hint(''); acc = 0;
@@ -362,8 +362,8 @@ function react(e) {
   if (k === 'dive') { glider.frog.mood('dive'); hint(''); }
   if (k === 'bird') { world.hitSky('bird', e.i, sim.vx, sim.vz); shout(sim.birds > 1 ? `Bird ×${sim.birds}` : `Bird! +${S.BIRD_POINTS}`); shake = 0.12; }
   if (k === 'pop') {
-    world.hitSky('pop', e.i, sim.vx, sim.vz); shout(POPS[e.kind]); shake = 0.3; if (!calm && e.kind !== 'star') fov += 12;
-    if (e.kind === 'thread') { if (cut) { cut = false; Look.recentre(); lookX = lookY = 0; thread.pts.length = 0; threadFrom.set(sim.x, sim.y, sim.z); thread.fadeTo(1); } if (ptr) { ptr.x = ptr.nx ?? ptr.x; ptr.y = ptr.ny ?? ptr.y; ptr.look = false; } input = { x: 0, y: 0 }; $('act').textContent = 'Cut the line early'; $('act').className = ''; $('act').style.visibility = tut() ? 'hidden' : ''; $('spool').style.visibility = 'visible'; glider.frog.mood('calm'); if ((save.told ||= 0) < 3) { save.told++; hint('You’re back on a line. Steer!'); } }
+    world.hitSky('pop', e.i, sim.vx, sim.vz); shout(sim.calm ? 'Pop!' : POPS[e.kind]); shake = 0.3; if (!calm && e.kind !== 'star') fov += 12;
+    if (e.kind === 'thread' && !sim.calm) { if (cut) { cut = false; Look.recentre(); lookX = lookY = 0; thread.pts.length = 0; threadFrom.set(sim.x, sim.y, sim.z); thread.fadeTo(1); } if (ptr) { ptr.x = ptr.nx ?? ptr.x; ptr.y = ptr.ny ?? ptr.y; ptr.look = false; } input = { x: 0, y: 0 }; $('act').textContent = 'Cut the line early'; $('act').className = ''; $('act').style.visibility = tut() ? 'hidden' : ''; $('spool').style.visibility = 'visible'; glider.frog.mood('calm'); if ((save.told ||= 0) < 3) { save.told++; hint('You’re back on a line. Steer!'); } }
     else if (!sim.onThread && !sim.diving) { diveReady(); glider.frog.mood('panic'); }
   }
   if (k === 'reborn') { shout('Reborn!'); diveReady(); glider.frog.mood('panic'); shake = 0.4; burst(70, () => ({ vx: rnd(12), vz: rnd(12), vy: 3 + Math.random() * 10, g: 4, drag: 1, size: 0.6, grow: 0.8, max: 1.2, a: 0.9, c: ['#ffdf5a', '#ff8a1c', '#e63a12'][Math.floor(Math.random() * 3)] })); }
@@ -1166,7 +1166,7 @@ const leanDot = t => { const q = $('stick'), k = RAD * 0.8; q.classList.add('on'
 function frame(real) {
   let dt = real; if (slowmo > 0) { slowmo -= real; dt = real * 0.22; }
   if (!$('modal').hidden && screen === 'fly') dt = 0;
-  if (tut() && screen === 'fly' && sim && sim.phase !== 'rest') { tutorFlight(); if (holding) dt = 0; else if (tut().told.now && !sim.diving) dt = 0; else if (!sim.diving) dt *= !sim.onThread ? 0.7 : !tut().step && tut().told.steer && !tut().told.line ? 0.26 : 0.5; /* slowest while they find the controls */ else if (tut().told.now) { tut().told.now = false; coach(null); } }
+  if (tut() && screen === 'fly' && sim && sim.phase !== 'rest') { tutorFlight(); if (holding) dt = 0; else if (tut().told.now && !sim.diving) dt = 0; else if (tut().told.now) { tut().told.now = false; coach(null); } }
   if (screen === 'fly') stage();
   if (screen === 'roam') { roamFrame(dt, real); return paint(real); }
   if (sim && sim.phase !== 'rest' && screen === 'fly') {
