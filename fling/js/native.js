@@ -19,6 +19,16 @@ if (app) {
 // Android's back button. `go` says whether the game had something to go back from; if not, the app steps aside.
 export function onBack(go) { if (platform === 'android') N.App.addListener('backButton', () => { if (!go()) quiet(N.App.minimizeApp()); }); }
 
+// Turn alerts in the app. The phone hands us its own address for messages; the scores service does the sending.
+const M = platform === 'android' && N.PushNotifications;
+export const push = M ? {
+  ready: false, perm: 'prompt', on: () => localStorage.getItem('scrapwing.alerts') === '1', choose: y => localStorage.setItem('scrapwing.alerts', y ? '1' : '0'),
+  async look() { this.perm = (await M.checkPermissions()).receive; return this.perm; },
+  async ask() { this.perm = (await M.requestPermissions()).receive; return this.perm === 'granted'; },
+  async address() { await M.createChannel({ id: 'turns', name: 'Your turn', description: 'When it’s your go in a game with friends', importance: 4, visibility: 1 }); const got = new Promise((yes, no) => { M.addListener('registration', t => yes(t.value)); M.addListener('registrationError', e => no(Error(e.error))); setTimeout(() => no(Error('slow')), 15000); }); await M.register(); return got; },
+  opened(go) { M.addListener('pushNotificationActionPerformed', a => { const c = String(a.notification?.data?.play || ''); if (/^[A-Z]{5}$/.test(c)) go(c); }); M.removeAllDeliveredNotifications().catch(() => {}); },
+} : null;
+
 /* New versions of the game come from our own website, so all three homes stay on the same one.
    The app downloads it quietly and starts using it the next time it is opened, never in the middle of a game.
    `needs` is the oldest installed app that can run it: a change to the apps themselves has to go through the stores. */
