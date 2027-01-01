@@ -899,7 +899,7 @@ export function createWorld(renderer) {
     if (world === 7) for (const k in PLAN) { PLAN[k].find(q => q[0] === 'tuft')[1] *= 0.1; const q = PLAN[k].find(q => q[0] === 'palm'); if (q) q[1] = Math.min(q[1], 3); }
     if (world === 1) for (const k in PLAN) { PLAN[k].find(q => q[0] === 'tuft')[1] *= 0.16; PLAN[k].push(['penguin', 4, 1, 30, 0.8, 1.15]); }
     for (const I of c.islands) {
-      const place = (u, w) => S.toWorld(I, u, w), T = I.T, decal = makeTarget(I), beam = makeBeam(T.bull, world === 3 || (world === 4 && !M.stars)); let skin = null;
+      const place = (u, w) => S.toWorld(I, u, w), T = I.T, decal = makeTarget(I), beam = makeBeam(c.lesson ? T.ring : T.bull, c.lesson || world === 3 || (world === 4 && !M.stars)); let skin = null;
       if (T.move) {
         const m = { whale: makeWhale, duck: makeDuck, ship: makeShip }[I.type](world), hub = new THREE.Group(); hub.add(m, decal); hub.model = m; hub.I = I; hub.rotation.y = -I.a; hub.h0 = T.h(...T.move(0), 0);
         m.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); group.add(hub); movers.push(hub); skin = m; sea.u.uMovS.value[movers.length - 1].set(...{ whale: [21, 8.6], duck: [11.6, 9.6], ship: [20.5, 7.2] }[I.type]);
@@ -914,7 +914,7 @@ export function createWorld(renderer) {
       if (I.type === 'arch') { const a = makeArch(world); a.position.set(I.x, 0, I.z); a.rotation.y = -I.a; a.castShadow = a.receiveShadow = true; group.add(a); }
       if (I.type === 'lighthouse') { const a = makeLighthouse(), [x, z] = place(S.LAMP.u, S.LAMP.w); a.position.set(x, T.h(S.LAMP.u, S.LAMP.w) - 0.4, z); a.rotation.y = -I.a; a.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); group.add(a); }
       if (I.type === 'mill') { mill = makeMill(world); const [x, z] = place(0, S.MILL.w); mill.position.set(x, T.h(0, S.MILL.w) - 0.3, z); mill.rotation.y = -I.a; mill.rotor.position.y = S.MILL.hubY - mill.position.y; mill.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); group.add(mill); }
-      beam.position.set(I.x, T.move ? 0 : T.h(0, 0, 0), I.z); group.add(beam); targets.push({ I, beam, decal, skin, gold: beam.material.uniforms.c.value.clone() });
+      beam.position.set(I.x, T.move ? 0 : T.h(0, 0, 0), I.z); if (c.lesson) beam.scale.y = 2.4; group.add(beam); targets.push({ I, beam, decal, skin, gold: beam.material.uniforms.c.value.clone() });
     }
     flush();
     for (const th of c.thermals) { const t = makeThermal(th); thermals.push(t); group.add(t); }

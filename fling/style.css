@@ -265,3 +265,6 @@ textarea{height:104px;resize:none}
 #ringtags b{position:fixed;left:0;top:0;min-width:38px;padding:2px 7px;border-radius:99px;background:#fff;color:var(--ink);font:900 18px/1.25 "Nunito Sans",system-ui,sans-serif;text-align:center;box-shadow:0 3px 10px #06243a77;pointer-events:none}#ringtags b:first-child{background:var(--red);color:#fff;font-size:22px}
 .touring :is(#aimbar,#hud,#menu,#hand){visibility:hidden!important}.touring :is(#aimbar,#hud,#menu,#hand) *{visibility:hidden!important}.touring #coach{top:auto;bottom:calc(var(--b) + 26px);translate:-50% 0}.firstgo .right{display:none!important}
 @media(orientation:landscape) and (max-height:600px){.touring #coach{left:auto;right:calc(var(--r) + 20px);translate:0 0;width:330px}}
+/* in flight the card stays above the horizon, so it never hides where you're going */
+@media(orientation:landscape) and (max-height:600px){body[data-screen=fly] #coach:not(:has(button)){top:calc(var(--t,0px) + 10px);translate:-50% 0;padding:8px 18px}}
+@media(orientation:portrait) and (max-height:680px){body[data-screen=fly] #coach:not(:has(button)){top:138px;translate:-50% 0;padding:9px 14px 10px;gap:4px}body[data-screen=fly] #coach:not(:has(button)) b{font-size:23px}}
