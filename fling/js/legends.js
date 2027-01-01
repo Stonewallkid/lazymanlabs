@@ -1,5 +1,6 @@
 // The eight special planes. Each is one whole model with a seat for the pilot.
 import * as THREE from 'three';
+import { KEEP } from './keep.js';
 
 const TAU = Math.PI * 2;
 const std = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, side: THREE.DoubleSide, ...o });
@@ -36,7 +37,7 @@ export function makeLegend(kind) {
     for (const [x, y, z, r] of P) for (const s of x ? [-1, 1] : [1]) puffs.push(ball(r, c, x * s, y, z, 1, 0.72, 1)); const wings = pair(q => { for (let i = 0; i < 5; i++) { const b = blade(0.95 - i * 0.12, 0.1, 0.04, 0.12, 0.55 - i * 0.08, gloss('#ffd86a', { metalness: 0.35 }), q, 6); b.position.set(0.5, 0.2, 0.05 + i * 0.08); b.rotation.y = -0.2 - i * 0.15; } });
     const halo = add(new THREE.TorusGeometry(0.26, 0.035, 10, 36), glow('#ffe48a', 1.3), 0, 1.0, 0.02, Math.PI / 2); g.seat = [0, 0.3, 0]; g.move = t => { wings.forEach(q => (q.rotation.z = Math.sin(t * 9) * 0.25)); halo.position.y = 1.0 + Math.sin(t * 3) * 0.04; puffs.forEach((q, i) => (q.position.y = q.y0 ?? (q.y0 = q.position.y), (q.position.y = q.y0 + Math.sin(t * 2 + i) * 0.02))); };
   } else if (kind === 'carpet') {
-    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 384; const x = cv.getContext('2d'); x.fillStyle = '#8c1c3c'; x.fillRect(0, 0, 256, 384); x.strokeStyle = '#ffd23f'; x.lineWidth = 10; x.strokeRect(16, 16, 224, 352); x.strokeStyle = '#2aa7a0'; x.lineWidth = 6; x.strokeRect(32, 32, 192, 320);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 384; const x = cv.getContext('2d', KEEP); x.fillStyle = '#8c1c3c'; x.fillRect(0, 0, 256, 384); x.strokeStyle = '#ffd23f'; x.lineWidth = 10; x.strokeRect(16, 16, 224, 352); x.strokeStyle = '#2aa7a0'; x.lineWidth = 6; x.strokeRect(32, 32, 192, 320);
     for (let j = 0; j < 3; j++) { x.save(); x.translate(128, 90 + j * 102); x.rotate(Math.PI / 4); x.fillStyle = ['#ffd23f', '#2aa7a0', '#ffd23f'][j]; x.fillRect(-34, -34, 68, 68); x.fillStyle = '#8c1c3c'; x.fillRect(-20, -20, 40, 40); x.fillStyle = '#fff2d0'; x.fillRect(-9, -9, 18, 18); x.restore(); } for (let i = 0; i < 40; i++) { x.fillStyle = i % 2 ? '#ffd23f' : '#fff2d0'; x.beginPath(); x.arc(24 + (i % 2) * 208, 30 + Math.floor(i / 2) * 17, 4, 0, 7); x.fill(); }
     const t0 = new THREE.CanvasTexture(cv); t0.colorSpace = THREE.SRGBColorSpace; const geo = new THREE.PlaneGeometry(1.75, 2.5, 14, 22).rotateX(-Math.PI / 2), rug = add(geo, std('#ffffff', { map: t0, roughness: 0.9 }), 0, 0, 0), p = geo.attributes.position, rest = p.array.slice();
     const tas = []; for (let i = 0; i < 12; i++) for (const e of [-1, 1]) tas.push(add(new THREE.ConeGeometry(0.03, 0.2, 6), std('#ffd23f'), -0.8 + i * 0.1455, 0, e * 1.33, e * Math.PI / 2)); g.seat = [0, 0.05, 0.05];

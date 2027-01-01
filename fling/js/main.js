@@ -20,6 +20,7 @@ import * as Ro from './roam.js';
 import { makeRoamView, makeEngine, makeClip } from './roamview.js';
 import * as Alerts from './alerts.js';
 import * as Count from './count.js';
+import { KEEP } from './keep.js';
 
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, k) => a + (b - a) * k;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -75,10 +76,15 @@ addEventListener('resize', resize); resize();
 let slow = 0, frames = 0;
 function pace(ms) { if (ms > 700 || window.scrapwing?.still) return; frames++; slow = lerp(slow || 16, Math.min(ms, 150), 0.05); if (frames > (slow > 45 ? 25 : 70) && slow > 23 && quality < SHARP.length - 1) { quality++; Count.mark({ rough: quality }); frames = 0; slow = 16; resize(); } }
 
+// Phones short of memory can wipe the graphics at any moment. Wait for them to come back, then remake what only existed there.
+let wiped = false;
+canvas.addEventListener('webglcontextlost', () => { wiped = true; });
+canvas.addEventListener('webglcontextrestored', () => { wiped = false; watch = 0; world.relight(); resize(); });
+
 // Last resort: nothing in this world is pure black, so if most sampled points are, the glow has gone wrong here.
 const gl = renderer.getContext(), px = new Uint8Array(4); let watch = 0;
 function watchdog() {
-  if (!bloom.enabled || quality > 3 || ++watch % 40) return; const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; let dark = 0;
+  if (wiped || !bloom.enabled || quality > 3 || ++watch % 40) return; const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; let dark = 0;
   for (const [x, y] of [[0.5, 0.9], [0.2, 0.7], [0.8, 0.6], [0.5, 0.5], [0.3, 0.35]]) { gl.readPixels(w * x | 0, h * y | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (px[0] + px[1] + px[2] === 0) dark++; }
   if (dark >= 3) { save.noGlow = true; store(); resize(); }
 }
@@ -159,7 +165,7 @@ function hangBadge() {
   const b = G.badge(wornNow()); if (!b) { if (tag) tag.visible = false; return; }
   if (!tag) { tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false })); tag.renderOrder = 5; scene.add(tag); }
   if (!tagArt[b.id]) {
-    const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 128; const [a, z] = { bronze: ['#e2a06a', '#a9612e'], silver: ['#d3dde4', '#7f93a1'], gold: ['#ffdf6a', '#d99400'], ruby: ['#ff7a68', '#c4261a'], ice: ['#7fe0ee', '#1583a8'], jet: ['#5a6b78', '#141d24'] }[b.metal] || [];
+    const c = document.createElement('canvas'), x = c.getContext('2d', KEEP); c.width = c.height = 128; const [a, z] = { bronze: ['#e2a06a', '#a9612e'], silver: ['#d3dde4', '#7f93a1'], gold: ['#ffdf6a', '#d99400'], ruby: ['#ff7a68', '#c4261a'], ice: ['#7fe0ee', '#1583a8'], jet: ['#5a6b78', '#141d24'] }[b.metal] || [];
     let fill; if (a) { fill = x.createLinearGradient(20, 10, 108, 118); fill.addColorStop(0, a); fill.addColorStop(1, z); } else { fill = x.createConicGradient(0, 64, 64); ['#ff5d4d', '#ffb02e', '#ffe14d', '#4cc96a', '#3aa7f0', '#9b5de5', '#ff5d4d'].forEach((q, i) => fill.addColorStop(i / 6, q)); }
     x.fillStyle = '#fff'; x.beginPath(); x.arc(64, 64, 62, 0, 7); x.fill(); x.fillStyle = fill; x.beginPath(); x.arc(64, 64, 54, 0, 7); x.fill(); x.translate(26, 26); x.scale(76 / 24, 76 / 24); x.fillStyle = '#fff'; x.shadowColor = '#06243a88'; x.shadowBlur = 5; x.fill(new Path2D(G.shape(b.icon)), 'evenodd'); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; tagArt[b.id] = t;
   }
@@ -551,7 +557,7 @@ function face(kind) {
   if (faces[kind]) return faces[kind]; const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 20), m = makePilot(kind); m.y0 = 0; m.animate(1, 0.5, { x: 0, y: 0 }, 9); m.rotation.y = -0.45; sc.add(m, new THREE.HemisphereLight('#ffffff', '#c8d8d0', 2.6)); const l = new THREE.DirectionalLight('#fff4dc', 3.2); l.position.set(-2, 3, -4); sc.add(l);
   cam.position.set(0, 0.5, -2.15); cam.lookAt(0, 0.3, 0); const pr = renderer.getPixelRatio(), n = 96, c = el('canvas'); c.width = c.height = Math.round(n * pr); const old = renderer.getClearColor(new THREE.Color()).clone(), oa = renderer.getClearAlpha(), sh = renderer.shadowMap.enabled;
   renderer.shadowMap.enabled = false; renderer.setClearColor('#cfeaf0', 1); renderer.setViewport(0, 0, n, n); renderer.setScissor(0, 0, n, n); renderer.setScissorTest(true); renderer.clear(); renderer.render(sc, cam);
-  c.getContext('2d').drawImage(renderer.domElement, 0, renderer.domElement.height - c.height, c.width, c.height, 0, 0, c.width, c.height);
+  c.getContext('2d', KEEP).drawImage(renderer.domElement, 0, renderer.domElement.height - c.height, c.width, c.height, 0, 0, c.width, c.height);
   renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.setClearColor(old, oa); renderer.shadowMap.enabled = sh; scrap(m); return (faces[kind] = c.toDataURL());
 }
 const PEAKS = () => Object.keys(save.peaks).length;
@@ -713,7 +719,7 @@ function openMove() {
 
 const mouse = () => lastType === 'mouse';
 const HELP = () => [
-  ['Flying', [mouse() ? 'Pull back from the slingshot with the mouse and let go. Then just move the mouse to steer, or use the arrow keys.' : 'Drag down from the slingshot and let go. Then drag anywhere to steer, or turn on tilt.', 'You steer until the line runs out. Cut it early and you fly further.', `After it snaps you get one dive: ${mouse() ? 'click, or press Space' : 'tap, or press Dive'}. Drag to look around.`]],
+  ['Flying', [mouse() ? 'Pull back from the slingshot with the mouse and let go. Then just move the mouse to steer, or use the arrow keys.' : 'Drag down from the slingshot and let go. Then drag anywhere to steer, or turn on tilt.', 'Rather steer like a real plane, where pulling down makes you climb? Turn on Inverted in the menu.', 'You steer until the line runs out. Cut it early and you fly further.', `After it snaps you get one dive: ${mouse() ? 'click, or press Space' : 'tap, or press Dive'}. Drag to look around.`]],
   ['Scoring', ['Red centre 100, yellow 75, white 50, outer red 25, anywhere else dry 10. The dark dot shows the spot that counted.', 'In a full round you get eight gliders and six islands. Only your best landing on each island counts.', `Hit all six red centres and each spare glider is worth 100. Perfect is ${S.PERFECT}.`]],
   ['Extras', ['Balloons: red is speed, green is lift, blue is a fresh line, gold is 100 points. Birds are 20.', 'Reach an island on the horizon and your best plane stays there. Land on its mountaintop to win a special plane.', `In Free Fly, ${mouse() ? 'hold the mouse button to boost and double-click to roll' : 'hold Boost to go faster and double-tap to roll'}. The radar has hunches about secrets.`]],
 ];
@@ -742,10 +748,12 @@ function openTilt(msg) { // shows the phone's own movement, so you can see wheth
   const tick = () => { if (run !== dotRun || $('modal').hidden || !pad.isConnected) return; const t = save.tilt ? Look.steer() : null, q = Look.report(); if (t) dot.style.transform = `translate(${t.x * 52}px,${-t.y * 52}px)`; info.textContent = q.answer ? `Phone says: ${q.answer}. Readings: ${q.count}${q.source ? ` (${q.source})` : ''}.` : ''; requestAnimationFrame(tick); }; tick();
 }
 const touchy = navigator.maxTouchPoints > 0; // tilt is no use on a laptop
+const invertText = () => `Inverted: ${save.invert ? 'on' : 'off'}`;
+const invertButton = id => el('button', { id, textContent: invertText(), onclick: e => { save.invert = !save.invert; if (hover) hover = null; input.x = input.y = 0; store(); e.target.textContent = invertText(); } });
 const soundButton = id => el('button', { id, textContent: save.mute ? 'Sound on' : 'Sound off', onclick: e => { save.mute = !save.mute; A.mute(save.mute); store(); e.target.textContent = save.mute ? 'Sound on' : 'Sound off'; } });
 function openMenu() {
   modal(el('h2', { textContent: 'Paused' }), el('button', { id: 'm-go', className: 'big', textContent: 'Back to it', onclick: closeModal }),
-    el('div', { className: 'pair' }, el('button', { id: 'm-how', textContent: 'How to play', onclick: () => openHow(openMenu) }), soundButton('m-mute'), ...(touchy ? [el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), ...menuBell(), el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })),
+    el('div', { className: 'pair' }, el('button', { id: 'm-how', textContent: 'How to play', onclick: () => openHow(openMenu) }), soundButton('m-mute'), invertButton('m-invert'), ...(touchy ? [el('button', { id: 'm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), ...menuBell(), el('button', { id: 'm-move', textContent: 'Move my progress', onclick: openMove }), el('button', { id: 'm-quit', textContent: 'Main menu', onclick: () => { closeModal(); openTitle(); } })),
     ...(R?.online && !R.party.over ? [el('button', { id: 'm-leave', textContent: 'Leave this game for good', onclick: () => { B.party(`/${R.online.code}/leave`, {}).catch(() => {}); save.round = null; store(); R.party.over = true; closeModal(); openTitle(); } })] : []));
 }
 function openParty(game) {
@@ -933,7 +941,7 @@ function wear() { for (const k in worn) if (!F.clips[k]) { worn[k].removeFromPar
 let grown = 1; const rq = new THREE.Vector3();
 function roamFrame(dt, real) {
   if (!$('modal').hidden) dt = 0; const lean = !ptr && save.tilt ? Look.steer() : null;
-  if (lean) { input.x = lean.x; input.y = lean.y; leanDot(lean); } else if (hover) { input.x = soften(hover.ix || 0); input.y = soften(hover.iy || 0); } else if (!ptr) { const kx = (keys.ArrowRight || keys.d || 0) - (keys.ArrowLeft || keys.a || 0), ky = (keys.ArrowUp || keys.w || 0) - (keys.ArrowDown || keys.s || 0); input.x = lerp(input.x, kx, 0.15); input.y = lerp(input.y, ky, 0.15); }
+  if (lean) { input.x = lean.x; input.y = lean.y; leanDot(lean); } else if (hover) { input.x = soften(hover.ix || 0); input.y = soften(hover.iy || 0); } else if (!ptr) { const kx = (keys.ArrowRight || keys.d || 0) - (keys.ArrowLeft || keys.a || 0), ky = (keys.ArrowUp || keys.w || 0) - (keys.ArrowDown || keys.s || 0); input.x = lerp(input.x, kx, 0.15); input.y = lerp(input.y, climb(ky), 0.15); }
   acc += dt; let n = 0; while (acc >= DT && n++ < 24) { acc -= DT; Ro.step(F, { x: input.x, y: input.y, boost: boost || !!keys[' '] }, DT); while (F.events.length) onRoam(F.events.shift()); }
   time += dt; view.sync(F); view.tick(F, time, dt); chainT -= dt; if ((saveT += dt) > 6) { saveT = 0; if (F.scrap !== banked) bank(); }
   // the glider
@@ -963,7 +971,7 @@ function radar() {
   x.fillStyle = '#ef3e2c'; x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.moveTo(n / 2, n * 0.62 - 12); x.lineTo(n / 2 + 8, n * 0.62 + 8); x.lineTo(n / 2 - 8, n * 0.62 + 8); x.closePath(); x.stroke(); x.fill();
 }
 function openRoamMenu() {
-  bank(); modal(el('h2', { textContent: 'Free Fly' }), el('p', { textContent: `${(F.far / 1000).toFixed(1)} km so far, ${save.roam.scrap.toLocaleString()} scrap in the bank.` }), el('button', { id: 'rm-go', className: 'big', textContent: 'Keep flying', onclick: closeModal }), el('div', { className: 'pair' }, el('button', { id: 'rm-hangar', textContent: 'Engines', onclick: openHangar }), el('button', { id: 'rm-log', textContent: 'Logbook', onclick: openLog }), el('button', { id: 'rm-how', textContent: 'How to play', onclick: () => openHow(openRoamMenu) }), soundButton('rm-mute'), ...(touchy ? [el('button', { id: 'rm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), el('button', { id: 'rm-quit', textContent: 'Main menu', onclick: () => { closeModal(); sync(); openTitle(); } })));
+  bank(); modal(el('h2', { textContent: 'Free Fly' }), el('p', { textContent: `${(F.far / 1000).toFixed(1)} km so far, ${save.roam.scrap.toLocaleString()} scrap in the bank.` }), el('button', { id: 'rm-go', className: 'big', textContent: 'Keep flying', onclick: closeModal }), el('div', { className: 'pair' }, el('button', { id: 'rm-hangar', textContent: 'Engines', onclick: openHangar }), el('button', { id: 'rm-log', textContent: 'Logbook', onclick: openLog }), el('button', { id: 'rm-how', textContent: 'How to play', onclick: () => openHow(openRoamMenu) }), soundButton('rm-mute'), invertButton('rm-invert'), ...(touchy ? [el('button', { id: 'rm-tilt', textContent: tiltText(), onclick: () => openTilt() })] : []), el('button', { id: 'rm-quit', textContent: 'Main menu', onclick: () => { closeModal(); sync(); openTitle(); } })));
 }
 function openHangar() {
   const q = save.roam; modal(el('h2', { textContent: 'Engines' }), el('p', { className: 'small', textContent: `You have ${q.scrap.toLocaleString()} scrap. Pick it up as you fly, or find secrets for more.` }), el('ol', { className: 'engines' }, ...Object.entries(Ro.ENGINES).map(([k, E]) => { const own = q.own.includes(k), on = q.engine === k, can = q.scrap >= E.price; return el('li', { className: on ? 'best' : '' }, el('div', {}, el('b', { textContent: E.name }), el('small', { textContent: E.blurb }), el('s', {}, Object.assign(el('i'), { style: `width:${(E.boost / 120) * 100}%` }))), el('button', { id: 'en-' + k, disabled: !own && !can, textContent: on ? 'Fitted' : own ? 'Fit' : E.price.toLocaleString(), onclick: () => { if (on) return; if (!own) { if (!can) return; q.scrap -= E.price; q.own.push(k); A.sfx.peak(); } else A.sfx.clip(); q.engine = k; if (F) { F.engine = k; fitEngine(); } store(); sync(); openHangar(); } })); })), el('button', { id: 'en-ok', className: 'big', textContent: 'Done', onclick: () => (F ? openRoamMenu() : closeModal()) }));
@@ -1008,8 +1016,9 @@ function hoverFrom() { const room = (a, max) => clamp(Math.min(REACH, max), 46, 
 addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') return; lastType = 'mouse'; const dx0 = e.clientX - at0.x, dy0 = e.clientY - at0.y; if (!flying()) { at0 = { x: e.clientX, y: e.clientY }; hover = null; return; }
   if (!hover) { if (Math.hypot(dx0, dy0) < 3) return; hoverFrom(); } at0 = { x: e.clientX, y: e.clientY }; let dx = at0.x - hover.x, dy = at0.y - hover.y; const sx = dx < 0 ? hover.l : hover.r, sy = dy < 0 ? hover.u : hover.d; if (Math.abs(dx) > sx) { hover.x = at0.x - Math.sign(dx) * sx; dx = Math.sign(dx) * sx; } if (Math.abs(dy) > sy) { hover.y = at0.y - Math.sign(dy) * sy; dy = Math.sign(dy) * sy; }
-  hover.ix = dx / sx; hover.iy = -dy / sy; const q = $('stick'); q.classList.add('on'); q.style.transform = `translate(${hover.x}px,${hover.y}px)`; q.firstElementChild.style.transform = `translate(${hover.ix * RAD * 0.8}px,${-hover.iy * RAD * 0.8}px)`;
+  hover.ix = dx / sx; hover.iy = climb(-dy / sy); const q = $('stick'); q.classList.add('on'); q.style.transform = `translate(${hover.x}px,${hover.y}px)`; q.firstElementChild.style.transform = `translate(${hover.ix * RAD * 0.8}px,${(dy / sy) * RAD * 0.8}px)`;
 });
+const climb = v => (save.invert ? -v : v); // inverted, like a flight stick: pull down to go up. Tilting already works that way, so it's left alone.
 const soften = v => Math.sign(v) * Math.max(0, Math.abs(v) - 0.06) / 0.94; // a little rest in the middle
 canvas.addEventListener('pointerdown', e => {
   A.wake(); lastType = e.pointerType; if (e.pointerType === 'mouse' && flying()) { if (screen === 'roam') { boost = true; const t = performance.now(); if (t - clickAt < 320) Ro.roll(F); clickAt = t; try { canvas.setPointerCapture(e.pointerId); } catch {} } return; }
@@ -1024,8 +1033,8 @@ canvas.addEventListener('pointermove', e => {
   if (screen === 'aim') { const o = pull; document.body.classList.toggle('pulling', dy > 30); yaw = clamp(ptr.yaw - (dx / Math.min(W, 520)) * 1.25, -1, 1); pull = clamp((dy - 14) / (Math.min(H, 900) * 0.3), 0, 1); if (Math.abs(pull - o) > 0.02) A.sfx.creak(pull); if (pull > 0.12) hint(''); }
   if ((screen === 'fly' && steerable()) || screen === 'roam') {
     let k = Math.hypot(dx, dy) / RAD; if (k > 1) { ptr.x = e.clientX - dx / k; ptr.y = e.clientY - dy / k; }
-    input.x = clamp((e.clientX - ptr.x) / RAD, -1, 1); input.y = clamp(-(e.clientY - ptr.y) / RAD, -1, 1);
-    const s = $('stick'); s.classList.add('on'); s.style.transform = `translate(${ptr.x}px,${ptr.y}px)`; s.firstElementChild.style.transform = `translate(${input.x * RAD * 0.8}px,${-input.y * RAD * 0.8}px)`;
+    input.x = clamp((e.clientX - ptr.x) / RAD, -1, 1); const down = clamp((e.clientY - ptr.y) / RAD, -1, 1); input.y = climb(-down);
+    const s = $('stick'); s.classList.add('on'); s.style.transform = `translate(${ptr.x}px,${ptr.y}px)`; s.firstElementChild.style.transform = `translate(${input.x * RAD * 0.8}px,${down * RAD * 0.8}px)`;
   }
 });
 const up = e => {
@@ -1163,7 +1172,7 @@ function shadowDisc() {
 const gust = () => (sim && screen === 'fly' ? S.windAt(course, sim.turn, sim.phase === 'rest' ? 0 : sim.age) : course.winds[R ? Math.min(round(), 7) : 0]);
 let puffs = 0;
 const leanDot = t => { const q = $('stick'), k = RAD * 0.8; q.classList.add('on'); q.style.transform = portrait() ? `translate(${W - 66}px,${H - 300}px) scale(.72)` : `translate(74px,${H - 74}px) scale(.72)`; q.firstElementChild.style.transform = `translate(${t.x * k}px,${-t.y * k}px)`; };
-function frame(real) {
+function frame(real) { if (wiped) real = 0;
   let dt = real; if (slowmo > 0) { slowmo -= real; dt = real * 0.22; }
   if (!$('modal').hidden && screen === 'fly') dt = 0;
   if (tut() && screen === 'fly' && sim && sim.phase !== 'rest') { tutorFlight(); if (holding) dt = 0; else if (tut().told.now && !sim.diving) dt = 0; else if (tut().told.now) { tut().told.now = false; coach(null); } }
@@ -1175,7 +1184,7 @@ function frame(real) {
     const lean = steerable() && !ptr && save.tilt ? Look.steer() : null; // a finger on the screen always wins
     if (lean) { input.x = lean.x; input.y = lean.y; leanDot(lean); }
     else if (hover && steerable()) { input.x = soften(hover.ix || 0); input.y = soften(hover.iy || 0); }
-    else if (steerable() && !ptr) { const kx = (keys.ArrowRight || keys.d || 0) - (keys.ArrowLeft || keys.a || 0), ky = (keys.ArrowUp || keys.w || 0) - (keys.ArrowDown || keys.s || 0); input.x = lerp(input.x, kx, 0.18); input.y = lerp(input.y, ky, 0.18); }
+    else if (steerable() && !ptr) { const kx = (keys.ArrowRight || keys.d || 0) - (keys.ArrowLeft || keys.a || 0), ky = (keys.ArrowUp || keys.w || 0) - (keys.ArrowDown || keys.s || 0); input.x = lerp(input.x, kx, 0.18); input.y = lerp(input.y, climb(ky), 0.18); }
     acc += dt; let n = 0; while (acc >= DT && n++ < 24) { acc -= DT; S.step(sim, input, DT); if (sim.onThread) snapT = sim.t; time = sim.t; while (sim.events.length) react(sim.events.shift()); if (sim.phase === 'rest') break; }
     $('spool').querySelector('i').style.transform = `scaleX(${sim.threadLeft / sim.threadMax})`; $('spool').className = sim.threadLeft < sim.threadMax * 0.28 ? 'low' : ''; if (!path.length || Math.hypot(path[path.length - 1].x - sim.x, path[path.length - 1].z - sim.z) > 3) path.push({ x: sim.x, y: sim.y, z: sim.z });
   } else time += dt;

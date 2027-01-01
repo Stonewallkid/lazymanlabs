@@ -4,13 +4,14 @@ import { noise, rngFrom, ss } from './sim.js';
 import { makePilot } from './pilots.js';
 import { makeLegend } from './legends.js';
 import { isLegend } from './sim.js';
+import { KEEP } from './keep.js';
 
 const TAU = Math.PI * 2;
 
 /* ---------- material skins ---------- */
 
 function canvas(w, h, draw) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d', KEEP), w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 function crumple(scale, amp) {

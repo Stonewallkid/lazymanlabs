@@ -5,12 +5,13 @@ import { rngFrom, WORLDS } from './sim.js';
 import { landMat, makeArch, makeWhale, makeDuck, makeShip, makeAirship, makeBird, mendNormals } from './world.js';
 import { makeGlider } from './glider.js';
 import { makePilot } from './pilots.js';
+import { KEEP } from './keep.js';
 
 const TAU = Math.PI * 2, kept = {}, std = (c, o = {}) => (kept[c + JSON.stringify(o)] ??= new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, side: THREE.DoubleSide, ...o })), glow = (c, k = 1.4, o = {}) => (kept['g' + c + k + JSON.stringify(o)] ??= new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide, ...o }));
 const put = (g, geo, mat, x = 0, y = 0, z = 0, o = {}) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (o.r) m.rotation.set(...o.r); if (o.s) m.scale.set(...(Array.isArray(o.s) ? o.s : [o.s, o.s, o.s])); g.add(m); return m; };
 const ball = (r, a = 16, b = 12) => new THREE.SphereGeometry(r, a, b), rod = (r, l, n = 8, q = r) => new THREE.CylinderGeometry(q, r, l, n), box = (x, y, z) => new THREE.BoxGeometry(x, y, z), ring = (r, t, n = 40) => new THREE.TorusGeometry(r, t, 10, n);
 const shape = (pts, holes) => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); return s; }, plate = (pts, d = 0.3) => new THREE.ExtrudeGeometry(shape(pts), { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2);
-const words = (text, w, h, back, ink, size) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = back; x.fillRect(0, 0, w, h); x.fillStyle = ink; x.font = `${size}px Knewave, "Arial Black", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 4, w - 30); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const words = (text, w, h, back, ink, size) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', KEEP); x.fillStyle = back; x.fillRect(0, 0, w, h); x.fillStyle = ink; x.font = `${size}px Knewave, "Arial Black", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 4, w - 30); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const RAIN = ['#ff5a5a', '#ffb84a', '#ffee5a', '#5ad67a', '#5aa8ff', '#b07ae8'];
 
 /* ---------- islands ---------- */
