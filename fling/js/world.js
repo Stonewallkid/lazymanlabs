@@ -48,7 +48,9 @@ const MOODS = [
     { name: 'Far side', top: '#0a0420', mid: '#1c0f44', hor: '#4a3580', sun: '#f0e4ff', sunI: 3.3, el: 24, az: -32, sky: '#b4a4f0', ground: '#8c7cb0', deep: '#4c4470', sea: '#7c72a4', shallow: '#b8aee0', cloud: '#150c30', shade: '#0a0620', stars: 1.4, mode: 3, space: 1 },
   ],
 ];
-export const moodOf = c => MOODS[c.world][c.mood];
+// A course can wear another world's scenery: `look` is what you see, `world` is how it flies.
+export const lookOf = c => c.look ?? c.world;
+export const moodOf = c => { const M = MOODS[lookOf(c)]; return M[c.mood % M.length]; };
 export const swatch = w => `linear-gradient(${MOODS[w][0].top},${MOODS[w][0].mid} 48%,${MOODS[w][0].hor} 66%,${MOODS[w][0].sea} 67%,${MOODS[w][0].deep})`;
 
 /* ---------- shared textures and uniforms ---------- */
@@ -835,7 +837,7 @@ export function createWorld(renderer) {
   }
 
   function dress(c) { // sky, light and sea colours
-    const world = c.world; geo = plants[world] ??= PLANTS[world](); M = moodOf(c); U.uStars.value = M.stars || 0; U.uAurora.value = M.aurora || 0; sea.u.uMode.value = M.mode || 0;
+    const world = lookOf(c); geo = plants[world] ??= PLANTS[world](); M = moodOf(c); U.uStars.value = M.stars || 0; U.uAurora.value = M.aurora || 0; sea.u.uMode.value = M.mode || 0;
     sea.u.uSand.value.set(['#ffe6b0', '#dff4fb', '#ffb03a', '#ffffff', '#ffe0a4', '#9aa65c', '#38f0ff', '#c4c6d0'][world]); sea.u.uMov.value.forEach(v => v.set(0, 9999, 1, 0));
     const el = (M.el * Math.PI) / 180, az = (M.az * Math.PI) / 180;
     U.uSun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
@@ -850,8 +852,8 @@ export function createWorld(renderer) {
     course = c; sea.u.uRoam.value.w = 0; if (roamMap) { roamMap.dispose(); roamMap = null; }
     if (group) { scene.remove(group); group.traverse(o => { if (o.geometry && !Object.values(plants).some(p => Object.values(p).includes(o.geometry))) o.geometry.dispose(); }); }
     group = new THREE.Group(); scene.add(group); thermals = []; targets = []; boats = []; movers = []; mill = null; rainbow = null; disc = bats = null; crater = c.islands.find(I => I.type === 'volcano') || null;
-    const world = c.world; dress(c);
-    sea.u.uDepth.value?.dispose(); sea.u.uDepth.value = depthMap(c); sea.u.uFar.value = farDepth(world);
+    const world = lookOf(c); dress(c);
+    sea.u.uDepth.value?.dispose(); sea.u.uDepth.value = depthMap(c); sea.u.uFar.value = farDepth(c.world);
     envSea.material.color.set(M.sea); env?.dispose(); env = pmrem.fromScene(envScene, 0.02, 0.1, 50); scene.environment = env.texture; scene.environmentIntensity = 0.8;
 
     const r = S.rngFrom(c.seed + 99), put = { palm: [], bush: [], rock: [], tuft: [], penguin: [] };
@@ -949,7 +951,7 @@ export function createWorld(renderer) {
     for (const o of [...group.children]) { group.remove(o); o.traverse(q => { if (q.geometry && !Object.values(plants).some(p => Object.values(p).includes(q.geometry))) q.geometry.dispose(); }); } boats = [];
     roamMap = new THREE.DataTexture(new Uint8Array(RN * RN), RN, RN, THREE.RedFormat); roamMap.magFilter = roamMap.minFilter = THREE.LinearFilter; roamMap.needsUpdate = true; sea.u.uFar.value = roamMap; sea.u.uRoam.value.set(0, 0, RSIZE, 1); return group;
   }
-  function roamLook(world, mood) { course.world = world; course.mood = mood; dress(course); envSea.material.color.set(M.sea); env?.dispose(); env = pmrem.fromScene(envScene, 0.02, 0.1, 50); scene.environment = env.texture; clouds.visible = !M.space; }
+  function roamLook(world, mood) { course.world = world; course.look = undefined; course.mood = mood; dress(course); envSea.material.color.set(M.sea); env?.dispose(); env = pmrem.fromScene(envScene, 0.02, 0.1, 50); scene.environment = env.texture; clouds.visible = !M.space; }
   // shallows round the islands near you. Each island keeps its own small map, so this is only copying.
   function roamDepth(isles, x, z) {
     const step = RSIZE / (RN - 1), d = roamMap.image.data; x = Math.round(x / step) * step; z = Math.round(z / step) * step; d.fill(0);
@@ -978,8 +980,8 @@ export function createWorld(renderer) {
       if (m.flag) { const p = m.flag.geometry.attributes.position; for (let k = 0; k < p.count; k++) p.setZ(k, Math.sin(p.getX(k) * 1.6 - t * 6) * 0.25 * (p.getX(k) + 2.2) * 0.4); p.needsUpdate = true; }
     });
     if (mill) mill.rotor.rotation.z = t * S.MILL.spin;
-    if (course?.world === 2 && dt > 0) { spark -= dt; if (spark < 0) { spark = 0.06; fx.emit(1, () => ({ x: camera.position.x + (Math.random() - 0.5) * 70, y: Math.random() * 14, z: camera.position.z + (Math.random() - 0.5) * 70, vy: 2 + Math.random() * 3, vx: Math.random() * 2 - 1, g: -0.6, drag: 0.2, size: 0.13, max: 4, a: 0.95, c: Math.random() > 0.4 ? '#ff8a2a' : '#ffd060' })); } }
-    if (course?.world === 1 && dt > 0) { spark -= dt; if (spark < 0) { spark = 0.07; fx.emit(1, () => ({ x: camera.position.x + (Math.random() - 0.5) * 60, y: camera.position.y + 6 + Math.random() * 12, z: camera.position.z + (Math.random() - 0.5) * 60, vy: -1.6, vx: U.uGust.value.x * 2, vz: U.uGust.value.y * 2, g: 0.1, drag: 0.05, size: 0.14, max: 6, a: 0.9, c: '#ffffff', floor: 0 })); } }
+    if ((course && lookOf(course)) === 2 && dt > 0) { spark -= dt; if (spark < 0) { spark = 0.06; fx.emit(1, () => ({ x: camera.position.x + (Math.random() - 0.5) * 70, y: Math.random() * 14, z: camera.position.z + (Math.random() - 0.5) * 70, vy: 2 + Math.random() * 3, vx: Math.random() * 2 - 1, g: -0.6, drag: 0.2, size: 0.13, max: 4, a: 0.95, c: Math.random() > 0.4 ? '#ff8a2a' : '#ffd060' })); } }
+    if ((course && lookOf(course)) === 1 && dt > 0) { spark -= dt; if (spark < 0) { spark = 0.07; fx.emit(1, () => ({ x: camera.position.x + (Math.random() - 0.5) * 60, y: camera.position.y + 6 + Math.random() * 12, z: camera.position.z + (Math.random() - 0.5) * 60, vy: -1.6, vx: U.uGust.value.x * 2, vz: U.uGust.value.y * 2, g: 0.1, drag: 0.05, size: 0.14, max: 6, a: 0.9, c: '#ffffff', floor: 0 })); } }
     for (const m of sky2.birds) {
       if (m.gone !== undefined) { // bopped: tumbles off, dazed but fine
         m.gone += dt; m.visible = m.gone < 1.6; m.position.x += m.vx * dt; m.position.z += m.vz * dt; m.position.y += (9 - m.gone * 9) * dt; m.rotation.x += dt * 9; m.rotation.z += dt * 6; continue;
@@ -998,7 +1000,7 @@ export function createWorld(renderer) {
     resetSky() { for (const m of sky2.birds) { m.gone = undefined; m.visible = true; } for (const m of sky2.balloons) m.visible = true; },
     hitSky(type, i, vx, vz) {
       const m = (type === 'bird' ? sky2.birds : sky2.balloons)[i]; if (!m) return; const { x, y, z } = m.position, n = k => (Math.random() - 0.5) * k;
-      if (type === 'bird') { m.gone = 0; m.vx = vx * 0.5 + n(6); m.vz = vz * 0.5 + n(6); const c = BIRD[course.world]; fx.emit(16, i => ({ x, y, z, vx: vx * 0.3 + n(8), vy: n(6) + 2, vz: vz * 0.3 + n(8), g: 2.5, drag: 2.2, size: -0.3, max: 1.6, c: c[i % 3 ? 0 : 1] })); }
+      if (type === 'bird') { m.gone = 0; m.vx = vx * 0.5 + n(6); m.vz = vz * 0.5 + n(6); const c = BIRD[lookOf(course)]; fx.emit(16, i => ({ x, y, z, vx: vx * 0.3 + n(8), vy: n(6) + 2, vz: vz * 0.3 + n(8), g: 2.5, drag: 2.2, size: -0.3, max: 1.6, c: c[i % 3 ? 0 : 1] })); }
       else { m.visible = false; const c = BALLOON_LOOK[m.d.kind]; fx.emit(60, i => ({ x: x + n(6), y: y + n(6), z: z + n(6), vx: vx * 0.35 + n(16), vy: n(12) + 3, vz: vz * 0.35 + n(16), g: 7, drag: 1.4, size: -0.55, max: 1.9, c: i % 4 ? c[i % 2] : '#fffaf0' })); }
     },
     peakDone(k, done) { const p = peaks[k]; if (p) { p.star.material.color.set(done ? '#c8d0dc' : '#ffd23f'); p.star.material.emissive.set(done ? '#6c7484' : '#ffb400'); p.star.scale.setScalar(done ? 0.7 : 1); } },

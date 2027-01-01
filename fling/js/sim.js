@@ -496,8 +496,9 @@ export function dailyFor(dayCount, seed) {
   return { kind, seed, world, throws: 5, isl: isl.i, build: kit(one(['gum', 'cardboard', 'bubble', 'feather']), one(['balsa', 'feather', 'foil', 'bubble', 'leaf']), one(['balsa', 'feather', 'bubble', 'toast', 'foil'])) };
 }
 
-// Top score: a full round on the same map as that day's challenge, with your own glider.
-export const topFor = (dayCount, seed) => ({ kind: 'score', top: true, seed, world: dayCount % WORLDS.length, throws: THROWS });
+// Today's map: a full round with your own glider. Always tropical, always daylight, dealt afresh every day.
+// It's the first thing anyone sees, so it stays sunny; how it looks can be changed, how it flies can't.
+export const topFor = (dayCount, seed) => ({ kind: 'score', top: true, seed, world: 0, throws: THROWS });
 
 // The wind a glider feels, which in some worlds swings round during the flight.
 export function windAt(course, i, age) {

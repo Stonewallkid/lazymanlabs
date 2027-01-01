@@ -91,7 +91,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
 .modes b{font:400 20px/1.05 Knewave,"Arial Black",sans-serif}.modes small{font-size:13px;font-weight:800;color:#ffe27a}
 #rtext,#dtext,#task,#goal{text-wrap:balance}
 
-#modalcard .tabs.five{grid-template-columns:repeat(5,minmax(0,1fr))}#modalcard .tabs.five button{padding:4px 1px;font-size:13px}
+#modalcard .tabs.six{grid-template-columns:repeat(3,minmax(0,1fr))}#modalcard .tabs.six button{min-height:40px}
 .games{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}.card .games button{display:grid;gap:3px;align-content:center;text-align:left;min-height:84px;color:#fff;font-size:14px;font-weight:700;line-height:1.2;background:linear-gradient(140deg,#1c86e0,#0b4f9a)}.games b{font:400 20px/1.05 Knewave,"Arial Black",sans-serif}.card .games #pg-horse{grid-column:1/-1;background:linear-gradient(100deg,#7a3fd0,#d0449a)}#pg-horse b{font-size:28px}.card .games #pg-closest{background:linear-gradient(140deg,#1c86e0,#0b4f9a)}.card .games #pg-grab{background:linear-gradient(140deg,#2fae62,#12734a)}.card .games #pg-knockout{background:linear-gradient(140deg,#ef6a2c,#b8301a)}.card .games #party{background:linear-gradient(140deg,#5a6b78,#2a3a46)}
 .chips{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:6px}#rnews .chips span:nth-child(n),.chips span{display:flex;align-items:center;gap:6px;background:#e6f0f2;border-radius:99px;padding:4px 11px 4px 6px;font-size:14px;font-weight:800}.chips i{width:12px;height:12px;border-radius:50%}.chips b{font-weight:900}.chips .now{box-shadow:inset 0 0 0 2px var(--ink)}.chips .out{opacity:.5;text-decoration:line-through}#task .chips b{display:inline;font-size:14px}
 .list.who li>i{opacity:1!important;width:22px;height:22px;border-radius:50%}
@@ -254,8 +254,10 @@ textarea{height:104px;resize:none}
 @media(orientation:portrait){[data-screen=aim] #hint{bottom:calc(var(--b) + 164px)}[data-screen=roam] #hint{bottom:calc(var(--b) + 142px)}}
 @media(orientation:portrait) and (max-width:345px){[data-screen=aim] #hint{bottom:calc(var(--b) + 218px)}}
 @media(orientation:landscape) and (max-height:600px){#title .top p{font-size:16px;margin-top:12px;max-width:20em}}
-#title::before{content:"";position:absolute;inset:0 0 auto 0;height:46%;background:linear-gradient(#06243a8c,#06243a66 55%,#06243a00);z-index:-1;pointer-events:none}#title{isolation:isolate}
+#title::before{content:"";position:absolute;inset:0 0 auto 0;height:46%;background:linear-gradient(#06243a6b,#06243a52 55%,#06243a00);z-index:-1;pointer-events:none}#title{isolation:isolate}
 #modalcard .bscroll.modes{max-height:64vh;gap:9px}#modalcard .modes.bscroll button{min-height:84px;padding:9px 13px;flex:none}
 @media(orientation:landscape) and (max-height:600px){#title::before{inset:auto auto 0 0;width:52%;height:62%;background:radial-gradient(ellipse at 20% 100%,#06243a8c,#06243a00 75%)}#modalcard .bscroll.modes{max-height:58vh;grid-template-columns:1fr 1fr 1fr;gap:8px}#modalcard .modes.bscroll button{min-height:96px;padding:8px 11px;font-size:13px}#modalcard:has(.modes){width:min(94vw,760px)}}
 @media(prefers-reduced-motion:reduce){.pointing #rebuild{animation:none}}
 .tut #mats{grid-template-columns:repeat(4,minmax(0,1fr))}
+#modalcard .worlds [aria-pressed=true]{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--red)}.worlds.bscroll{padding:7px}
+@media(orientation:landscape) and (max-height:600px){#modalcard .tabs.six{grid-template-columns:repeat(6,minmax(0,1fr))}#modalcard .tabs.six button{padding:4px 1px;font-size:13px}}
